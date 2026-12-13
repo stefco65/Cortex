@@ -1,6 +1,6 @@
 [project]
 name = "cortex"
-version = "0.8.0"
+version = "0.9.0"
 description = "Osobista, niezależna od providera pamięć dla AI udostępniana przez MCP"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -18,6 +18,11 @@ dependencies = [
 semantic = [
     "fastembed>=0.7",
     "numpy>=1.26",
+]
+
+# Import rozmów z ekstrakcją faktów przez model Claude (`cortex import-chats -x claude`).
+llm = [
+    "anthropic>=2.20",
 ]
 
 [project.scripts]
@@ -51,7 +56,7 @@ packages = ["cortex"]
 mypy_path = "src"
 
 [[tool.mypy.overrides]]
-module = ["fastembed", "fastembed.*"]
+module = ["fastembed", "fastembed.*", "anthropic", "anthropic.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

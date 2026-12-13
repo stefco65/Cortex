@@ -53,6 +53,17 @@ cortex semantic status
 
 Lokalny, wielojęzyczny model wykrywa parafrazy („lubię ciemny motyw” ≈ „preferuję tryb nocny”) w propozycjach agentów, obok deduplikacji leksykalnej. Działa offline po pierwszym pobraniu; bez dodatku Cortex działa jak dotąd. Szczegóły: [ADR 0007](docs/adr/0007-semantic-dedup.md).
 
+## Import historii rozmów
+
+```bash
+cortex import-chats ~/Downloads/chatgpt/conversations.json --dry-run   # podgląd kandydatów
+cortex import-chats ~/Downloads/claude-export/ --local                # eksport Claude.ai + sesje z dysku
+uv tool install --editable '.[llm]'                                     # opcjonalnie: ekstrakcja modelem
+cortex import-chats --local -x claude --since 2026-10-01                # wymaga ant auth login albo ANTHROPIC_API_KEY
+```
+
+Obsługiwane: eksporty ChatGPT i Claude.ai, sesje Claude Code, Codex i Gemini CLI. Wybrane fakty trafiają do kolejki propozycji (`cortex review`, panel), a treść rozmów nie jest przechowywana. Szczegóły: [ADR 0008](docs/adr/0008-chat-import.md).
+
 ## Panel webowy
 
 ```bash

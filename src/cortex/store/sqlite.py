@@ -616,6 +616,33 @@ class SqliteStore:
         rows = self._exec("SELECT model, COUNT(*) AS n FROM embeddings GROUP BY model").fetchall()
         return {r["model"]: r["n"] for r in rows}
 
+    # ------------------------------------------------------------------ import rozmów
+
+    def get_chat_import(self, key: str) -> dict[str, Any] | None:
+        row = self._exec("SELECT * FROM chat_imports WHERE key = ?", [key]).fetchone()
+        return dict(row) if row else None
+
+    def put_chat_import(
+        self,
+        key: str,
+        fmt: str,
+        title: str | None,
+        content_hash: str,
+        extractor: str,
+        candidates: int,
+        proposals: int,
+    ) -> None:
+        self._exec(
+            """INSERT INTO chat_imports
+                 (key, format, title, content_hash, extractor, candidates, proposals, imported_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
+               ON CONFLICT (key) DO UPDATE SET title = excluded.title,
+                 content_hash = excluded.content_hash, extractor = excluded.extractor,
+                 candidates = excluded.candidates, proposals = excluded.proposals,
+                 imported_at = excluded.imported_at""",
+            [key, fmt, title, content_hash, extractor, candidates, proposals],
+        )
+
     def backup(self, target: str | Path) -> None:
         """Spójna kopia bazy w trakcie pracy (SQLite online backup API)."""
         Path(target).parent.mkdir(parents=True, exist_ok=True)

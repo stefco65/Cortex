@@ -66,4 +66,6 @@ Każdy etap kończy się czymś używalnym. Etap 1 jest rozpisany na zadania; ko
 
 **Deduplikacja semantyczna** ✅ (opcjonalny dodatek): lokalny wielojęzyczny model ONNX przez fastembed, wektory w SQLite, `cortex semantic index|status|off`, parafrazy wykrywane jako duplikaty i możliwe sprzeczności. Szczegóły: [ADR 0007](adr/0007-semantic-dedup.md).
 
-**Dalej:** import historii rozmów, próba na żywych klientach, wyszukiwanie hybrydowe (FTS + wektory).
+**Import historii rozmów** ✅: `cortex import-chats` dla eksportów ChatGPT i Claude.ai oraz sesji Claude Code, Codex i Gemini CLI (`--local`). Ekstraktor regułowy działa offline, opcjonalny ekstraktor Claude korzysta z Anthropic API. Wszystko trafia do kolejki propozycji. Szczegóły: [ADR 0008](adr/0008-chat-import.md).
+
+**Dalej:** próba na żywych klientach, wyszukiwanie hybrydowe (FTS + wektory).

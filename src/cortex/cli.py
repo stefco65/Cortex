@@ -884,6 +884,10 @@ def _proposal_lines(svc: MemoryService, p: Proposal) -> list[str]:
         lines.append(
             f"    ! możliwa sprzeczność {con['fact_id']} ({con['similarity']}): {con['content']}"
         )
+    for sim in p.checks.get("similar", []):
+        lines.append(
+            f"    ? podobne, sprawdź {sim['fact_id']} ({sim['similarity']}): {sim['content']}"
+        )
     return lines
 
 
@@ -1075,7 +1079,7 @@ def semantic_status() -> None:
             "vectors": stats,
             "stale": stale,
             "duplicate_threshold": settings.duplicate,
-            "conflict_threshold": settings.conflict,
+            "similar_threshold": settings.similar,
         }
 
         def text() -> None:
@@ -1089,7 +1093,7 @@ def semantic_status() -> None:
             if stale:
                 typer.echo(f"Do przeliczenia:  {stale} (przy następnym zapisie albo index)")
             typer.echo(
-                f"Progi:            duplikat {settings.duplicate}, konflikt {settings.conflict}"
+                f"Progi:            duplikat {settings.duplicate}, podobne {settings.similar}"
             )
 
         _emit(data, text)
@@ -1299,6 +1303,115 @@ def import_notes(
             typer.echo("Przejrzyj: cortex review")
 
         _emit(summary, text)
+
+
+@app.command("import-chats")
+def import_chats(
+    paths: Annotated[
+        list[Path] | None,
+        typer.Argument(help="Pliki albo katalogi z eksportami i zapisami sesji."),
+    ] = None,
+    local: Annotated[
+        bool,
+        typer.Option("--local", help="Sesje Claude Code, Codex i Gemini CLI z tego komputera."),
+    ] = False,
+    fmt: Annotated[str, typer.Option("--format", "-f", help="auto, chatgpt, claude, ...")] = "auto",
+    extractor_name: Annotated[
+        str,
+        typer.Option(
+            "--extractor",
+            "-x",
+            help="rules (offline, bez modelu) albo claude (Anthropic API, dodatek llm).",
+        ),
+    ] = "rules",
+    model: Annotated[
+        str | None, typer.Option("--model", help="Model dla --extractor claude.")
+    ] = None,
+    profile: Annotated[
+        str | None, typer.Option("--profile", help="Encja profilu (domyślnie osoba w global).")
+    ] = None,
+    since: Annotated[
+        str | None, typer.Option("--since", help="Tylko rozmowy od daty RRRR-MM-DD.")
+    ] = None,
+    limit: Annotated[int | None, typer.Option("--limit", help="Najwyżej tyle rozmów.")] = None,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Pokaż kandydatów, nic nie zapisuj.")
+    ] = False,
+    force: Annotated[
+        bool, typer.Option("--force", help="Przetwórz też rozmowy zaimportowane wcześniej.")
+    ] = False,
+) -> None:
+    """Zaimportuj historię rozmów (ChatGPT, Claude, Claude Code, Codex, Gemini CLI) jako propozycje.
+
+    Nic nie trafia do pamięci bez akceptacji: przegląd w cortex review albo w panelu.
+    Treść rozmów nie jest przechowywana; ponowny import pomija rozmowy już przetworzone."""
+    from datetime import UTC, datetime
+
+    from cortex.chats import (
+        DEFAULT_LLM_MODEL,
+        ChatFormat,
+        ChatImporter,
+        ClaudeExtractor,
+        Extractor,
+        RulesExtractor,
+        local_sources,
+        read_paths,
+    )
+    from cortex.governance import GovernanceService as Gov
+
+    sources = list(paths or [])
+    if local:
+        sources += local_sources()
+    if not sources:
+        _fail("Podaj pliki lub katalogi albo użyj --local.")
+    for source in sources:
+        if not source.expanduser().exists():
+            _fail(f"Nie ma {source}.")
+    try:
+        chat_format = ChatFormat(fmt)
+    except ValueError:
+        _fail(f"Nieznany format {fmt!r}. Dozwolone: {', '.join(f.value for f in ChatFormat)}.")
+    start = None
+    if since:
+        try:
+            start = datetime.fromisoformat(since).replace(tzinfo=UTC)
+        except ValueError:
+            _fail("--since w formacie RRRR-MM-DD.")
+    extractor: Extractor
+    if extractor_name == "rules":
+        extractor = RulesExtractor()
+    elif extractor_name == "claude":
+        try:
+            extractor = ClaudeExtractor(model or DEFAULT_LLM_MODEL)
+        except RuntimeError as exc:
+            _fail(str(exc))
+    else:
+        _fail("--extractor: rules albo claude.")
+    with _service() as svc:
+        importer_svc = MemoryService(svc.store, svc.config, actor=f"agent:import-{extractor.name}")
+        importer = ChatImporter(Gov(importer_svc), extractor, profile)
+        report = importer.run(read_paths(sources, chat_format), dry_run, force, start, limit)
+
+        def text() -> None:
+            typer.echo(
+                f"Rozmów: {report.conversations} (wcześniej zaimportowane: {report.known}, "
+                f"bez kandydatów: {report.empty}); kandydaci: {report.candidates}."
+            )
+            if dry_run:
+                for item in report.preview:
+                    typer.echo(f"  [{item['kind']}] {item['subject']}: {item['content']}")
+                typer.echo("Podgląd: nic nie zapisano.")
+            else:
+                r = report.results
+                typer.echo(
+                    f"Propozycje: {r.get('proposed', 0)}, duplikaty: {r.get('duplicate', 0)}, "
+                    f"już zgłoszone: {r.get('already_proposed', 0)}."
+                )
+                typer.echo("Przejrzyj: cortex review albo panel (cortex ui).")
+            for error in report.errors[:20]:
+                typer.echo(f"  pominięto: {error}")
+
+        _emit(report, text)
 
 
 def _note_lines(text: str) -> list[str]:

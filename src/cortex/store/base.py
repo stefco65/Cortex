@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import Any, Protocol
 
 from cortex.models import (
     AuditEntry,
@@ -148,6 +148,19 @@ class MemoryStore(Protocol):
     def prune_embeddings(self, model: str | None = None) -> int: ...
     def delete_embeddings(self, object_id: str | None = None) -> int: ...
     def embedding_stats(self) -> dict[str, int]: ...
+
+    # Rejestr importu rozmów
+    def get_chat_import(self, key: str) -> dict[str, Any] | None: ...
+    def put_chat_import(
+        self,
+        key: str,
+        fmt: str,
+        title: str | None,
+        content_hash: str,
+        extractor: str,
+        candidates: int,
+        proposals: int,
+    ) -> None: ...
 
     # Wyszukiwanie i graf
     def search(self, query: str, filters: SearchFilters | None = None) -> list[SearchHit]: ...

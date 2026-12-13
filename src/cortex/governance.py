@@ -131,12 +131,17 @@ class FactChecks:
     exact_duplicate: Match | None = None
     duplicates: list[Match] = field(default_factory=list)
     conflicts: list[Match] = field(default_factory=list)
+    # Podobne znaczeniowo, ale bez pewności, czy to parafraza, czy zaprzeczenie: do sprawdzenia.
+    similar: list[Match] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
-        return {
+        data: dict[str, Any] = {
             "duplicates": [m.__dict__ for m in self.duplicates],
             "conflicts": [m.__dict__ for m in self.conflicts],
         }
+        if self.similar:
+            data["similar"] = [m.__dict__ for m in self.similar]
+        return data
 
 
 @dataclass
@@ -150,6 +155,7 @@ class ProposalResult:
     duplicates: list[dict[str, Any]] = field(default_factory=list)
     possible_conflicts: list[dict[str, Any]] = field(default_factory=list)
     result_id: str | None = None
+    similar: list[dict[str, Any]] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------- usługa
@@ -230,18 +236,22 @@ class GovernanceService:
                 continue
             same_subject = fact.subject_id == subject_id
             sem_dup = sem is not None and settings is not None and sem >= settings.duplicate
-            sem_conflict = sem is not None and settings is not None and sem >= settings.conflict
+            sem_similar = sem is not None and settings is not None and sem >= settings.similar
             if (sim >= SIM_DUPLICATE or sem_dup) and _numbers(norm) == _numbers(other):
                 checks.duplicates.append(match)
             elif (
                 same_subject
-                and (sim >= SIM_CONFLICT or sem_conflict)
+                and sim >= SIM_CONFLICT
                 and kind in CONFLICT_KINDS
                 and fact.kind == kind
             ):
                 checks.conflicts.append(match)
+            elif sem_similar:
+                # Model nie odróżnia parafrazy od zaprzeczenia: pokazujemy jako „podobne”.
+                checks.similar.append(match)
         checks.duplicates.sort(key=lambda m: -m.similarity)
         checks.conflicts.sort(key=lambda m: -m.similarity)
+        checks.similar.sort(key=lambda m: -m.similarity)
         return checks
 
     def _pending_same(self, kind: ProposalKind, key: dict[str, Any]) -> Proposal | None:
@@ -500,6 +510,7 @@ class GovernanceService:
             proposal_id=proposal.id,
             duplicates=[m.__dict__ for m in checks.duplicates],
             possible_conflicts=[m.__dict__ for m in checks.conflicts],
+            similar=[m.__dict__ for m in checks.similar],
         )
 
     def report_conflict(self, fact_ids: Sequence[str], reason: str) -> Conflict:

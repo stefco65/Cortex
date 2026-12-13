@@ -29,8 +29,8 @@ if TYPE_CHECKING:
 log = logging.getLogger("cortex.semantic")
 
 DEFAULT_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
-DEFAULT_DUPLICATE = 0.93
-DEFAULT_CONFLICT = 0.75
+DEFAULT_DUPLICATE = 0.88
+DEFAULT_SIMILAR = 0.75
 DEFAULT_CANDIDATES = 15
 MIN_CANDIDATE = 0.6
 BATCH = 64
@@ -54,7 +54,7 @@ class Embedder(Protocol):
 class SemanticSettings:
     model: str = DEFAULT_MODEL
     duplicate: float = DEFAULT_DUPLICATE
-    conflict: float = DEFAULT_CONFLICT
+    similar: float = DEFAULT_SIMILAR
     cache_dir: Path | None = None
 
     @classmethod
@@ -65,7 +65,7 @@ class SemanticSettings:
         return cls(
             model=str(data.get("model", DEFAULT_MODEL)),
             duplicate=float(data.get("duplicate", DEFAULT_DUPLICATE)),
-            conflict=float(data.get("conflict", DEFAULT_CONFLICT)),
+            similar=float(data.get("similar", data.get("conflict", DEFAULT_SIMILAR))),
             cache_dir=Path(str(cache)).expanduser() if cache else None,
         )
 
