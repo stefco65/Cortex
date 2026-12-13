@@ -109,7 +109,7 @@ flowchart LR
     T --> O
 ```
 
-Wynik zawiera: zwięzłe fakty z `id`, ostrzeżenia o konfliktach, listę encji do pogłębienia (`get_entity`) i informację, czy coś zostało pominięte. Liczenie tokenów: `tiktoken` jako przybliżenie, oznaczone `estimated: true`.
+Wynik zawiera: zwięzłe fakty z `id`, ostrzeżenia o konfliktach, listę encji do pogłębienia (`get_entity`) i informację, czy coś zostało pominięte. Liczenie tokenów: zachowawcza heurystyka (`cortex/tokens.py`, [ADR 0002](adr/0002-mcp-read-only.md)), oznaczona jako szacunek.
 
 ### 4.2. Zapis przez agenta (etap 3)
 
@@ -124,6 +124,7 @@ Mały zestaw narzędzi, żeby nie zjadać kontekstu klienta:
 | `get_context(task, scope?, token_budget?, detail?)` | 2 | Pakiet kontekstu pod zadanie. |
 | `search_memory(query, filters?)` | 2 | Wyszukiwanie encji i faktów. |
 | `get_entity(id, include?)` | 2 | Szczegóły encji, relacje, źródła, historia. |
+| `get_related(id, relation_types?, depth?)` | 2 | Sąsiedzi w grafie do 3 skoków. |
 | `remember(content, about?, source?, scope?)` | 3 | Propozycja nowego faktu. |
 | `update_fact(id, change, reason)` | 3 | Propozycja zmiany/zastąpienia. |
 | `report_conflict(ids, reason)` | 3 | Zgłoszenie sprzeczności. |
@@ -139,7 +140,7 @@ Dodatkowo zasób/prompt MCP z instrukcją „jak korzystać z Cortex” dla klie
 | Baza | `~/.cortex/cortex.db` | wolumen kontenera + kopie zapasowe |
 | Uruchomienie | `uv run cortex …` | Docker |
 
-Konfiguracja klientów (szczegóły do weryfikacji w etapie 2): Claude Code `claude mcp add`, Claude Desktop `claude_desktop_config.json`, Codex `~/.codex/config.toml` (`[mcp_servers.cortex]`), Gemini CLI `~/.gemini/settings.json` (`mcpServers`).
+Konfiguracja klientów: [INTEGRATIONS.md](INTEGRATIONS.md).
 
 ## 7. Bezpieczeństwo (skrót, pełnia w etapie 5)
 
