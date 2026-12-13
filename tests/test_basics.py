@@ -54,3 +54,10 @@ def test_config_vocabulary_and_db_path(tmp_path: Path, monkeypatch: pytest.Monke
         config.check_entity_type("unknown")
     monkeypatch.setenv("CORTEX_DB", str(tmp_path / "env.db"))
     assert load_config(config_path=cfg_file).db_path == tmp_path / "env.db"
+
+
+def test_ids_are_monotonic() -> None:
+    from cortex.ids import new_id
+
+    ids = [new_id("proposal") for _ in range(500)]
+    assert ids == sorted(ids) and len(set(ids)) == 500

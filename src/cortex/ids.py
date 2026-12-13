@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import threading
 import time
 
 _ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"  # Crockford base32
@@ -18,10 +19,24 @@ PREFIXES = {
 }
 
 
+_last = [0, 0]  # ostatni (czas w ms, część losowa) dla monotoniczności
+_lock = threading.Lock()
+
+
 def ulid(timestamp_ms: int | None = None) -> str:
-    """Zwraca 26-znakowy ULID: 48 bitów czasu w ms + 80 bitów losowych."""
+    """Zwraca 26-znakowy ULID: 48 bitów czasu w ms + 80 bitów losowych.
+
+    W obrębie tej samej milisekundy część losowa jest zwiększana o 1 (monotoniczny ULID),
+    więc identyfikatory tworzone kolejno sortują się w kolejności utworzenia.
+    """
     ts = int(time.time() * 1000) if timestamp_ms is None else timestamp_ms
-    value = (ts << 80) | int.from_bytes(os.urandom(10), "big")
+    with _lock:
+        if ts <= _last[0] and timestamp_ms is None:
+            ts, rand = _last[0], _last[1] + 1
+        else:
+            rand = int.from_bytes(os.urandom(10), "big") >> 1  # zapas na inkrementację
+        _last[0], _last[1] = ts, rand
+    value = (ts << 80) | rand
     chars = []
     for _ in range(26):
         chars.append(_ALPHABET[value & 0x1F])
