@@ -89,3 +89,12 @@ def test_demo(db: Path) -> None:
     assert "PostgreSQL" in run("search", "postgres")
     result = runner.invoke(app, ["demo"])
     assert result.exit_code == 1
+
+
+def test_context_preview(db: Path) -> None:
+    run("demo")
+    out = run("context", "baza sklepu", "--budget", "400")
+    assert "JSONB" in out and "/400 tokenów" in out
+    data = json.loads(run("--json", "context", "-s", "project:zadaniownik"))
+    assert data["scopes"] == ["project:zadaniownik"]
+    assert "Sklep Demo" not in data["text"]

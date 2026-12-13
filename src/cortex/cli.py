@@ -15,6 +15,7 @@ from pydantic import BaseModel, ValidationError
 
 from cortex import __version__
 from cortex.config import load_config
+from cortex.context import DEFAULT_BUDGET, Detail, build_context
 from cortex.demo import load_demo
 from cortex.jsonl import export_jsonl, import_jsonl
 from cortex.models import (
@@ -29,6 +30,7 @@ from cortex.models import (
     SourceKind,
     Status,
 )
+from cortex.reader import MemoryReader
 from cortex.service import NOT_DELETED, CortexError, MemoryService
 from cortex.store.base import SearchFilters
 from cortex.store.sqlite import SqliteStore
@@ -527,3 +529,55 @@ def import_cmd(file: Annotated[Path, typer.Argument(exists=True, dir_okay=False)
     with _service() as svc, file.open(encoding="utf-8") as source:
         count = import_jsonl(svc.store, source)
         typer.echo(f"Wczytano {count} obiektów.")
+
+
+# ---------------------------------------------------------------------- kontekst i MCP
+
+
+@app.command()
+def context(
+    task: Annotated[str | None, typer.Argument(help="Opis zadania; pusty = orientacja.")] = None,
+    scope: ScopeOpt = None,
+    budget: Annotated[int, typer.Option("--budget", "-b", help="Budżet tokenów.")] = (
+        DEFAULT_BUDGET
+    ),
+    detail: Annotated[Detail, typer.Option("--detail", "-d")] = Detail.NORMAL,
+) -> None:
+    """Podgląd kontekstu, który dostanie agent przez get_context."""
+    with _service() as svc:
+        pack = build_context(MemoryReader(svc.store), task, scope, budget, detail)
+        _emit(pack, lambda: typer.echo(pack.text))
+
+
+@app.command()
+def mcp(
+    scope: ScopeOpt = None,
+    transport: Annotated[
+        str, typer.Option("--transport", "-t", help="stdio albo http (Streamable HTTP).")
+    ] = "stdio",
+    host: Annotated[str, typer.Option("--host")] = "127.0.0.1",
+    port: Annotated[int, typer.Option("--port")] = 8765,
+) -> None:
+    """Uruchom serwer MCP tylko do odczytu (domyślnie stdio dla lokalnych klientów)."""
+    try:
+        config = load_config(state.db)
+    except (ValueError, OSError) as exc:
+        _fail(str(exc))
+    from cortex.mcp_server import build_server, sqlite_factory
+
+    # Utwórz bazę i zastosuj migracje przed pierwszym wywołaniem narzędzia.
+    SqliteStore(config.db_path).close()
+    server = build_server(sqlite_factory(str(config.db_path)), allowed_scopes=scope)
+    if transport == "stdio":
+        server.run("stdio")
+    elif transport == "http":
+        if host not in ("127.0.0.1", "localhost", "::1"):
+            typer.secho(
+                "Uwaga: serwer HTTP nie ma jeszcze uwierzytelniania (etap 5). "
+                "Nie wystawiaj go poza swój komputer.",
+                fg=typer.colors.YELLOW,
+                err=True,
+            )
+        server.run("streamable-http", host=host, port=port)
+    else:
+        _fail("Transport musi mieć wartość stdio albo http.")

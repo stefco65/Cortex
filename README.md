@@ -2,7 +2,7 @@
 
 Osobista, niezależna od providera pamięć dla AI. Cortex przechowuje wiedzę o użytkowniku, projektach, zasobach, decyzjach i doświadczeniach jako graf encji, faktów i relacji, a agentom (Claude, Codex, Gemini i inni) udostępnia ją przez MCP: tylko potrzebny fragment, w zadanym budżecie tokenów, z podanym źródłem każdego faktu.
 
-> Status: **etap 1, fundament.** Model danych, magazyn SQLite z historią wersji, wyszukiwanie, graf i CLI. Serwer MCP pojawi się w etapie 2.
+> Status: **etap 2, serwer MCP tylko do odczytu.** Model danych, magazyn SQLite z historią wersji, wyszukiwanie, graf, CLI i serwer MCP (`get_context`, `search_memory`, `get_entity`, `get_related`) dla Claude, Codex i Gemini.
 
 ## Po co
 
@@ -21,10 +21,12 @@ Pełny brief produktowy: [docs/BRIEF.md](docs/BRIEF.md).
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Etapy 1–6, etap 1 rozpisany na zadania |
 | [docs/adr/0001-stack.md](docs/adr/0001-stack.md) | Wybór stacku i alternatywy |
 | [docs/FORMAT.md](docs/FORMAT.md) | Format eksportu i importu JSONL |
+| [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | Podłączenie Claude Code/Desktop, Codex CLI i Gemini CLI przez MCP |
+| [docs/adr/0002-mcp-read-only.md](docs/adr/0002-mcp-read-only.md) | Decyzje etapu 2: MCP, budżet tokenów, dostęp |
 
 ## Stack
 
-Python 3.12+ · SQLite (WAL, FTS5, później sqlite-vec) · Pydantic · Typer (CLI) · oficjalne `mcp` SDK (etap 2) · `uv` do zarządzania projektem. Uzasadnienie i alternatywa (Go) w [ADR 0001](docs/adr/0001-stack.md).
+Python 3.12+ · SQLite (WAL, FTS5, później sqlite-vec) · Pydantic · Typer (CLI) · oficjalne `mcp` SDK 2.x · `uv` do zarządzania projektem. Uzasadnienie i alternatywa (Go) w [ADR 0001](docs/adr/0001-stack.md).
 
 ## Szybki start
 
@@ -36,6 +38,18 @@ uv run cortex search postgres
 uv run cortex entity show "Sklep Demo"
 uv run cortex related Ja --depth 3
 ```
+
+## Pamięć w agentach (MCP)
+
+```bash
+uv tool install --editable .                       # polecenie `cortex` w PATH
+cortex context "dodaj płatności do sklepu"         # podgląd tego, co dostanie agent
+claude mcp add --scope user --transport stdio cortex -- cortex mcp
+codex mcp add cortex -- cortex mcp
+gemini mcp add --scope user cortex cortex mcp
+```
+
+Szczegóły, Claude Desktop, ograniczanie zakresów (`cortex mcp -s work -s 'project:*'`) i transport HTTP: [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
 
 Bazę wskazuje `--db`, zmienna `CORTEX_DB` albo `db_path` w `~/.cortex/config.toml`. Każda komenda przyjmuje `--json`, co przyda się skryptom i agentom.
 
