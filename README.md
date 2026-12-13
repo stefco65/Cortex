@@ -2,7 +2,7 @@
 
 Osobista, niezależna od providera pamięć dla AI. Cortex przechowuje wiedzę o użytkowniku, projektach, zasobach, decyzjach i doświadczeniach jako graf encji, faktów i relacji, a agentom (Claude, Codex, Gemini i inni) udostępnia ją przez MCP: tylko potrzebny fragment, w zadanym budżecie tokenów, z podanym źródłem każdego faktu.
 
-> Status: **etapy 1–3 i 5 gotowe, panel (4) odłożony.** Model danych z historią wersji, wyszukiwanie, graf, CLI, serwer MCP dla Claude, Codex i Gemini (`get_context` w budżecie tokenów), zapis agentów przez kolejkę propozycji z wykrywaniem duplikatów i sprzeczności, integracje z tokenami i trybami zapisu, audyt, serwer zdalny (HTTP + Docker + Caddy).
+> Status: **etapy 1–3, 5 i 6 gotowe, panel (4) odłożony.** Model danych z historią wersji, wyszukiwanie, graf, CLI, serwer MCP dla Claude, Codex i Gemini (`get_context` w budżecie tokenów), zapis agentów przez kolejkę propozycji z wykrywaniem duplikatów i sprzeczności, integracje z tokenami i trybami zapisu, audyt, serwer zdalny (HTTP + Docker + Caddy), hooki dla Claude Code, Codex i Gemini (`cortex setup`).
 
 ## Po co
 
@@ -26,6 +26,7 @@ Pełny brief produktowy: [docs/BRIEF.md](docs/BRIEF.md).
 | [docs/adr/0003-proposals.md](docs/adr/0003-proposals.md) | Decyzje etapu 3: propozycje, duplikaty, konflikty |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Serwer zdalny: integracje i tokeny, Docker + Caddy, audyt, kopie |
 | [docs/adr/0004-security.md](docs/adr/0004-security.md) | Decyzje etapu 5: tokeny, tryby zapisu, audyt |
+| [docs/adr/0005-hooks.md](docs/adr/0005-hooks.md) | Decyzje etapu 6: hooki, `cortex setup`, import notatek |
 
 ## Stack
 
@@ -47,9 +48,7 @@ uv run cortex related Ja --depth 3
 ```bash
 uv tool install --editable .                       # polecenie `cortex` w PATH
 cortex context "dodaj płatności do sklepu"         # podgląd tego, co dostanie agent
-claude mcp add --scope user --transport stdio cortex -- cortex mcp --agent claude
-codex mcp add cortex -- cortex mcp --agent codex
-gemini mcp add --scope user cortex cortex mcp --agent gemini
+cortex setup                                       # MCP + hooki + instrukcje dla Claude Code, Codex, Gemini
 
 cortex review                                      # zatwierdź to, co agenci chcą zapamiętać
 cortex conflict list                               # zgłoszone sprzeczności

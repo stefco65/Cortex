@@ -22,6 +22,22 @@ Zapis (każde wywołanie tworzy propozycję albo zgłoszenie, nic nie zmienia si
 
 Serwer ma też zasób `cortex://guide` z krótką instrukcją dla modelu (ta sama treść trafia do klienta jako `instructions` przy połączeniu).
 
+## 0. Najkrócej
+
+```bash
+uv tool install --editable .     # polecenie `cortex` w PATH
+cortex init
+cortex setup                     # Claude Code, Codex i Gemini: MCP, hooki i instrukcje
+cortex setup claude --dry-run    # podgląd zmian dla jednego klienta
+cortex setup --remove            # wycofanie
+```
+
+`cortex setup` rejestruje serwer MCP przez CLI klienta (jeśli jest w `PATH`; inaczej wypisuje polecenie), dodaje hooki (kontekst na starcie sesji, trafny kontekst przy poleceniu, prośba o zapis ustaleń na koniec dłuższej sesji) i blok instrukcji w `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md`. Opcje: `--integration <nazwa>` (tryb i zakresy integracji), `--no-prompt-context`, `--no-nudge`, `--no-instructions`. Poniżej opis ręczny.
+
+Rozpoznawanie projektu na starcie sesji: dodaj do encji projektu ścieżkę albo adres repozytorium, np. `cortex entity edit "Sklep" --attr path=~/kod/sklep --attr repository=https://github.com/ja/sklep`. Bez tego Cortex dopasuje nazwę katalogu do nazwy lub aliasu projektu.
+
+Istniejące notatki (np. sekcję pamięci z `CLAUDE.md`) zaimportujesz jako propozycje: `cortex import-notes notatki.md -e Ja`, potem `cortex review`.
+
 ## 1. Instalacja
 
 Najprościej zainstalować Cortex jako narzędzie `uv`, żeby polecenie `cortex` było dostępne w `PATH` niezależnie od katalogu:
@@ -100,7 +116,7 @@ CORTEX_DB = "/Users/kacper/.cortex/cortex.db"
 ## 6. Gemini CLI
 
 ```bash
-gemini mcp add --scope user -e CORTEX_DB=$HOME/.cortex/cortex.db cortex cortex mcp --agent gemini
+gemini mcp add --scope user -e CORTEX_DB=$HOME/.cortex/cortex.db -e CORTEX_AGENT=gemini cortex cortex mcp
 ```
 
 albo ręcznie w `~/.gemini/settings.json`:
@@ -142,7 +158,7 @@ cortex conflict list                 # zgłoszone sprzeczności
 cortex conflict resolve cfl_… --keep fct_…       # reszta faktów do archiwum; albo --dismiss
 ```
 
-Automatyczne wywołanie przez hooki (np. na starcie sesji) to etap 6.
+`cortex setup` robi to automatycznie i dodaje hooki, więc kontekst trafia do agenta bez proszenia.
 
 ## 8. HTTP i serwer zdalny
 

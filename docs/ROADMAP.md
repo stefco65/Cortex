@@ -9,7 +9,7 @@ Każdy etap kończy się czymś używalnym. Etap 1 jest rozpisany na zadania; ko
 | **3. Zapis przez propozycje** ✅ | `remember`, `update_fact`, kolejka akceptacji, deduplikacja, konflikty, embeddingi | Agenci rozwijają pamięć pod kontrolą użytkownika |
 | 4. Panel | Propozycje, konflikty, podgląd kontekstu, potem eksplorator grafu | Kontrola pamięci bez terminala |
 | **5. Bezpieczeństwo i zdalny serwer** ✅ | Tokeny per integracja, zakresy, `secret_ref`, audyt, Streamable HTTP, Docker | Cortex działa na serwerze zdalnym |
-| 6. Automatyzacja | Hooki klientów (start/koniec sesji), instrukcje integracyjne, import historii | Pamięć używana i uzupełniana bez ręcznego wywoływania |
+| **6. Automatyzacja** ✅ | Hooki klientów (start/koniec sesji), instrukcje integracyjne, import historii | Pamięć używana i uzupełniana bez ręcznego wywoływania |
 
 ## Etap 1: Fundament
 
@@ -62,4 +62,6 @@ Każdy etap kończy się czymś używalnym. Etap 1 jest rozpisany na zadania; ko
 
 **Etap 5** ✅. Integracje z tokenami (`cortex integration`), tryby `read`/`propose`/`write` z wąską auto-akceptacją, zakresy per integracja (te same reguły dla stdio i HTTP), Streamable HTTP wymagający tokenu, ochrona przed DNS rebinding, audyt bez treści (`cortex audit`), walidacja `secret_ref`, Docker + Caddy z TLS, `cortex backup`. Szczegóły: [DEPLOYMENT](DEPLOYMENT.md), [ADR 0004](adr/0004-security.md).
 
-**Etap 6.** Hooki cyklu życia (np. start i koniec sesji w Claude Code, odpowiedniki w Codex/Gemini, jeśli są), pliki instrukcji dla agentów (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`), import istniejących pamięci i historii.
+**Etap 6** ✅. `cortex hook` (start sesji z rozpoznaniem projektu po katalogu, trafny kontekst przy poleceniu, raz na sesję prośba o zapis ustaleń) dla Claude Code, Codex CLI i Gemini CLI; `cortex setup` (MCP, hooki, blok instrukcji w `CLAUDE.md`/`AGENTS.md`/`GEMINI.md`, `--remove`); `cortex import-notes` (notatki jako propozycje). Import historii rozmów z ekstrakcją modelem odłożony ([ADR 0005](adr/0005-hooks.md)).
+
+**Dalej:** panel (etap 4), deduplikacja semantyczna (sqlite-vec), import historii rozmów, próba na żywych klientach.

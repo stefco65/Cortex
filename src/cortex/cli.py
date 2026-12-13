@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
+import re
+import shutil
 import sqlite3
 import sys
 from collections.abc import Callable, Iterable, Iterator
@@ -19,6 +22,8 @@ from cortex.config import load_config
 from cortex.context import DEFAULT_BUDGET, Detail, build_context
 from cortex.demo import load_demo
 from cortex.governance import GovernanceService
+from cortex.hooks import Client as HookClient
+from cortex.hooks import Event as HookEvent
 from cortex.jsonl import export_jsonl, import_jsonl
 from cortex.models import (
     Conflict,
@@ -39,7 +44,7 @@ from cortex.models import (
     Status,
 )
 from cortex.reader import MemoryReader
-from cortex.security import IntegrationService
+from cortex.security import IntegrationService, Principal
 from cortex.service import NOT_DELETED, CortexError, MemoryService
 from cortex.store.base import SearchFilters
 from cortex.store.sqlite import SqliteStore
@@ -575,7 +580,12 @@ def mcp(
     ] = None,
     agent: Annotated[
         str,
-        typer.Option("--agent", "-a", help="Nazwa klienta bez integracji (tryb propose)."),
+        typer.Option(
+            "--agent",
+            "-a",
+            envvar="CORTEX_AGENT",
+            help="Nazwa klienta bez integracji (tryb propose).",
+        ),
     ] = "mcp",
     read_only: Annotated[
         bool, typer.Option("--read-only", help="Bez narzędzi zapisu (remember, update_fact...).")
@@ -601,7 +611,6 @@ def mcp(
     except (ValueError, OSError) as exc:
         _fail(str(exc))
     from cortex.mcp_server import build_server, sqlite_factory
-    from cortex.security import IntegrationService, Principal
 
     store = SqliteStore(config.db_path)  # tworzy bazę i stosuje migracje
     try:
@@ -977,3 +986,189 @@ def conflict_resolve(
     with _governance() as gov:
         c = gov.resolve_conflict(conflict_id, keep, note)
         _emit(c, lambda: typer.echo(f"Konflikt {c.id}: {c.status}."))
+
+
+# ---------------------------------------------------------------------- hooki i instalacja
+
+
+@app.command()
+def hook(
+    event: Annotated[HookEvent, typer.Argument(help="session-start, prompt albo stop.")],
+    client: Annotated[HookClient, typer.Option("--client", "-c")] = HookClient.CLAUDE,
+    integration: Annotated[
+        str | None, typer.Option("--integration", "-i", envvar="CORTEX_INTEGRATION")
+    ] = None,
+    scope: ScopeOpt = None,
+    budget: Annotated[int, typer.Option("--budget", "-b")] = 1200,
+) -> None:
+    """Obsługa hooka klienta (JSON na stdin). Wywoływane przez Claude Code, Codex, Gemini."""
+    from cortex import hooks
+
+    try:
+        raw = sys.stdin.read() if not sys.stdin.isatty() else ""
+        data = json.loads(raw) if raw.strip() else {}
+        if not isinstance(data, dict):
+            data = {}
+        if event == HookEvent.STOP:
+            if hooks.should_nudge(data):
+                typer.echo(json.dumps(hooks.stop_output(client), ensure_ascii=False))
+            return
+        config = load_config(state.db)
+        store = SqliteStore(config.db_path)
+        try:
+            if integration:
+                found = IntegrationService(store).get(integration)
+                if found.revoked_at is not None:
+                    return
+                principal = Principal.of(found, f"hook-{client.value}")
+            else:
+                principal = Principal(
+                    client.value, IntegrationMode.READ, channel=f"hook-{client.value}"
+                )
+            principal = principal.restrict(scope)
+            reader = MemoryReader(store, principal.access)
+            handler = hooks.session_start if event == HookEvent.SESSION_START else hooks.prompt
+            limit = budget if event == HookEvent.SESSION_START else min(budget, 600)
+            text = handler(reader, principal, data, limit)
+        finally:
+            store.close()
+        if text:
+            typer.echo(json.dumps(hooks.context_output(client, event, text), ensure_ascii=False))
+    except Exception as exc:  # noqa: BLE001 - hook nie może przerwać sesji klienta
+        hooks.log_error(f"{client.value} {event.value}: {type(exc).__name__}: {exc}")
+
+
+@app.command()
+def setup(
+    clients: Annotated[
+        list[HookClient] | None,
+        typer.Argument(help="claude, codex, gemini (domyślnie wszystkie trzy)."),
+    ] = None,
+    integration: Annotated[
+        str | None, typer.Option("--integration", "-i", help="Integracja dla MCP i hooków.")
+    ] = None,
+    no_prompt_context: Annotated[
+        bool, typer.Option("--no-prompt-context", help="Bez kontekstu przy każdym poleceniu.")
+    ] = False,
+    no_nudge: Annotated[
+        bool, typer.Option("--no-nudge", help="Bez prośby o zapis ustaleń na koniec sesji.")
+    ] = False,
+    no_instructions: Annotated[
+        bool, typer.Option("--no-instructions", help="Nie zmieniaj CLAUDE.md/AGENTS.md/GEMINI.md.")
+    ] = False,
+    remove: Annotated[bool, typer.Option("--remove", help="Usuń konfigurację Cortex.")] = False,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Pokaż, co by się zmieniło.")] = False,
+    run_mcp: Annotated[
+        bool, typer.Option("--mcp/--no-mcp", help="Zarejestruj serwer MCP przez CLI klienta.")
+    ] = True,
+    home: Annotated[Path | None, typer.Option("--home", hidden=True)] = None,
+) -> None:
+    """Podłącz Cortex do klientów: hooki, instrukcje i serwer MCP."""
+    import subprocess
+
+    from cortex.installer import SetupOptions, find_executable, setup_client
+
+    config = load_config(state.db)
+    opts = SetupOptions(
+        executable=find_executable(),
+        db_path=str(config.db_path) if (state.db or os.environ.get("CORTEX_DB")) else None,
+        integration=integration,
+        prompt_context=not no_prompt_context,
+        nudge=not no_nudge,
+    )
+    if integration:
+        with _service() as svc:
+            IntegrationService(svc.store).get(integration)
+    reports = []
+    for client in clients or list(HookClient):
+        report = setup_client(
+            client,
+            opts,
+            home or Path.home(),
+            remove=remove,
+            dry_run=dry_run,
+            instructions=not no_instructions,
+        )
+        for command in report.commands:
+            binary = command.split()[0]
+            if run_mcp and not dry_run and shutil.which(binary):
+                done = subprocess.run(command, shell=True, capture_output=True, text=True)
+                status = "ok" if done.returncode == 0 else f"błąd: {done.stderr.strip()[:200]}"
+                report.notes.append(f"{command} -> {status}")
+            else:
+                report.notes.append(f"Uruchom ręcznie: {command}")
+        reports.append(report)
+
+    def text() -> None:
+        prefix = "[dry-run] " if dry_run else ""
+        for report in reports:
+            typer.echo(f"{prefix}{report.client.value}:")
+            for path in report.changed or ["(bez zmian w plikach)"]:
+                typer.echo(f"  zmieniono: {path}" if report.changed else f"  {path}")
+            for note in report.notes:
+                typer.echo(f"  {note}")
+
+    _emit([r.__dict__ for r in reports], text)
+
+
+@app.command("import-notes")
+def import_notes(
+    file: Annotated[Path, typer.Argument(exists=True, dir_okay=False)],
+    subject: Annotated[str, typer.Option("--subject", "-e", help="Encja, której dotyczą notatki.")],
+    kind: Annotated[FactKind, typer.Option("--kind", "-k")] = FactKind.NOTE,
+    scope: Annotated[str | None, typer.Option("--scope", "-s")] = None,
+) -> None:
+    """Zaimportuj istniejące notatki (np. pamięć z CLAUDE.md) jako propozycje do przeglądu.
+
+    Każdy punkt listy albo niepusty wiersz staje się jedną propozycją; nagłówki i bloki kodu
+    są pomijane. Akceptacja: cortex review."""
+    from cortex.governance import GovernanceService as Gov
+
+    lines = _note_lines(file.read_text(encoding="utf-8"))
+    with _service() as svc:
+        importer = MemoryService(svc.store, svc.config, actor="agent:import")
+        gov = Gov(importer)
+        counts: dict[str, int] = {}
+        skipped: list[str] = []
+        for line in lines:
+            try:
+                result = gov.propose_fact(
+                    subject,
+                    line,
+                    kind=kind,
+                    scope=scope,
+                    provenance=Provenance.FROM_SOURCE,
+                    source={"kind": "import", "title": file.name, "uri": str(file.resolve())},
+                    reason=f"import z {file.name}",
+                )
+                counts[result.status] = counts.get(result.status, 0) + 1
+            except CortexError as exc:
+                skipped.append(f"{line[:60]}: {exc}")
+        summary = {"lines": len(lines), "results": counts, "skipped": skipped}
+
+        def text() -> None:
+            typer.echo(
+                f"Wierszy: {len(lines)}; propozycje: {counts.get('proposed', 0)}, "
+                f"duplikaty: {counts.get('duplicate', 0)}, "
+                f"już zgłoszone: {counts.get('already_proposed', 0)}, pominięte: {len(skipped)}."
+            )
+            for item in skipped:
+                typer.echo(f"  pominięto: {item}")
+            typer.echo("Przejrzyj: cortex review")
+
+        _emit(summary, text)
+
+
+def _note_lines(text: str) -> list[str]:
+    result, in_code = [], False
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.startswith("```"):
+            in_code = not in_code
+            continue
+        if in_code or not line or line.startswith(("#", "<!--", "|", "---")):
+            continue
+        line = re.sub(r"^([-*+]|\d+[.)])\s+(\[[ xX]\]\s+)?", "", line).strip()
+        if len(line) >= 8:
+            result.append(line)
+    return list(dict.fromkeys(result))
