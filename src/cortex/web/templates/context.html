@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% from "_macros.html" import badge with context %}
+{% block title %}Kontekst{% endblock %}
+{% block content %}
+<h1>Podgląd kontekstu</h1>
+<p class="muted">To samo, co agent dostaje z <code>get_context</code>: zadanie, budżet tokenów i zakresy decydują, co trafi do kontekstu.</p>
+<form class="card grid" method="get" action="/context">
+  <input type="hidden" name="run" value="1">
+  <label class="wide">Zadanie <input name="task" value="{{ task }}" placeholder="np. dodaj logowanie do serwera API; pusty = orientacja"></label>
+  <label>Budżet tokenów <input type="number" name="budget" value="{{ budget }}" min="{{ min_budget }}" max="{{ max_budget }}" step="100"></label>
+  <label>Szczegółowość <select name="detail">{% for d in details %}<option{% if d == detail %} selected{% endif %}>{{ d }}</option>{% endfor %}</select></label>
+  <label>Zakresy (po przecinku) <input name="scope" value="{{ scope }}" placeholder="wszystkie dostępne"></label>
+  {% if owner %}
+  <label>Jak widzi go <select name="as"><option value="">agent bez ograniczeń</option>
+    {% for i in integrations %}<option value="{{ i.name }}"{% if i.name == as_name %} selected{% endif %}>{{ i.name }} ({{ i.mode }}{% if i.scopes %}: {{ i.scopes|join(", ") }}{% endif %})</option>{% endfor %}</select></label>
+  {% endif %}
+  <div class="wide"><button>Złóż kontekst</button></div>
+</form>
+{% if pack %}
+<div class="row stats">
+  <div><b>{{ pack.tokens }}</b> / {{ pack.token_budget }} tokenów{% if pack.estimated %} <span class="muted">(szacunek)</span>{% endif %}</div>
+  <div class="meter"><span style="width: {{ [100, (pack.tokens * 100 / pack.token_budget)|round|int]|min }}%"></span></div>
+  <div><b>{{ pack.items|length }}</b> elementów · <b>{{ pack.omitted|length }}</b> pominiętych</div>
+</div>
+<div class="cols">
+<section><h2>Tekst dla agenta</h2><pre class="context">{{ pack.text }}</pre></section>
+<aside>
+  <h2>Elementy</h2>
+  <table class="items"><thead><tr><th>sekcja</th><th>wynik</th><th>tok.</th><th>obiekt</th></tr></thead><tbody>
+  {% for it in pack.items %}<tr><td>{{ it.section }}</td><td>{{ "%.2f"|format(it.score) }}</td><td>{{ it.tokens }}</td>
+    <td><a href="/{{ 'fact' if it.object_id.startswith('fct_') else 'entity' }}/{{ it.object_id }}" title="{{ it.text }}">{{ it.text|truncate(60) }}</a></td></tr>{% endfor %}
+  </tbody></table>
+  {% if pack.omitted %}<h3>Pominięte (brak budżetu)</h3>
+  <ul class="ids">{% for id in pack.omitted %}<li><a href="/{{ 'fact' if id.startswith('fct_') else 'entity' }}/{{ id }}">{{ id }}</a></li>{% endfor %}</ul>{% endif %}
+</aside>
+</div>
+{% endif %}
+{% endblock %}

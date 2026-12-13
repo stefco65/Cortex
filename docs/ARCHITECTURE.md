@@ -26,7 +26,7 @@ graph TD
         MCP[Serwer MCP<br/>stdio + Streamable HTTP]
         CLI[CLI cortex]
         API[REST API - później]
-        UI[Panel - etap 4]
+        UI[Panel - cortex ui]
     end
     subgraph Rdzeń cortex.core
         SVC[Usługi: encje, fakty, relacje, źródła]

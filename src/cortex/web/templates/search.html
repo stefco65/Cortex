@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% from "_macros.html" import options with context %}
+{% block title %}Wiedza{% endblock %}
+{% block content %}
+<div class="row between">
+  <h1>Wiedza</h1>
+  {% if owner %}<a class="button" href="/entity/new">+ Nowa encja</a>{% endif %}
+</div>
+<form class="filters" method="get" action="/search"
+      hx-get="/search" hx-target="#results" hx-push-url="true"
+      hx-trigger="input changed delay:250ms from:input[name=q], change, submit">
+  <input type="search" name="q" value="{{ q }}" placeholder="Szukaj w encjach i faktach…" autofocus class="grow">
+  <select name="type" title="Rodzaj obiektu">
+    <option value="">encje i fakty</option>
+    <option value="entity"{% if type == "entity" %} selected{% endif %}>encje</option>
+    <option value="fact"{% if type == "fact" %} selected{% endif %}>fakty</option>
+  </select>
+  <input name="subtype" value="{{ subtype }}" list="subtypes" placeholder="typ / rodzaj" class="short">
+  <datalist id="subtypes">{% for t in entity_types %}<option value="{{ t }}">{% endfor %}{% for k in fact_kinds %}<option value="{{ k }}">{% endfor %}</datalist>
+  <input name="scope" value="{{ scope }}" placeholder="zakres, np. project:*" class="short">
+  <select name="status" title="Status">
+    <option value="active"{% if status == "active" %} selected{% endif %}>aktywne</option>
+    <option value="inactive"{% if status == "inactive" %} selected{% endif %}>nieaktywne</option>
+    <option value="all"{% if status == "all" %} selected{% endif %}>wszystkie</option>
+  </select>
+  <button>Szukaj</button>
+</form>
+<div id="results">{% include "_results.html" %}</div>
+{% endblock %}

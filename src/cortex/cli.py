@@ -661,6 +661,64 @@ def mcp(
     server.run("streamable-http", host=host, port=port, transport_security=security)
 
 
+@app.command()
+def ui(
+    host: Annotated[str, typer.Option("--host", help="Adres nasłuchu.")] = "127.0.0.1",
+    port: Annotated[int, typer.Option("--port")] = 8770,
+    allow_remote: Annotated[
+        bool,
+        typer.Option(
+            "--allow-remote",
+            help="Zgoda na adres inny niż localhost (tylko za reverse proxy z TLS).",
+        ),
+    ] = False,
+    allowed_host: Annotated[
+        list[str] | None,
+        typer.Option("--allowed-host", help="Dodatkowy dozwolony nagłówek Host, np. domena."),
+    ] = None,
+    open_browser: Annotated[
+        bool, typer.Option("--open/--no-open", help="Otwórz panel w przeglądarce.")
+    ] = False,
+) -> None:
+    """Panel webowy: wyszukiwarka, encje, graf, kontekst, propozycje, integracje i audyt.
+
+    Klucz panelu (pełne prawa) jest losowany przy starcie albo brany z CORTEX_UI_KEY.
+    Token integracji daje podgląd tylko do odczytu w zakresach tej integracji.
+    """
+    import secrets
+
+    import uvicorn
+
+    from cortex.web import create_app, login_url
+
+    loopback = host in ("127.0.0.1", "localhost", "::1")
+    if not loopback and not allow_remote:
+        _fail(
+            f"Panel na {host} byłby dostępny z sieci. Uruchom go za reverse proxy z TLS "
+            "(docs/DEPLOYMENT.md) i dodaj --allow-remote oraz --allowed-host <domena>."
+        )
+    try:
+        config = load_config(state.db)
+    except (ValueError, OSError) as exc:
+        _fail(str(exc))
+    key = os.environ.get("CORTEX_UI_KEY") or secrets.token_urlsafe(24)
+    hosts = list(allowed_host or [])
+    if not loopback:
+        hosts.append(host)
+    try:
+        application = create_app(config, key, hosts)
+    except ValueError as exc:
+        _fail(str(exc))
+    link = login_url(host, port, key)
+    typer.secho(f"Cortex panel: {link}", fg=typer.colors.GREEN, err=True)
+    typer.secho("Link zawiera klucz panelu: nie udostępniaj go. Ctrl+C zatrzymuje panel.", err=True)
+    if open_browser:
+        import webbrowser
+
+        webbrowser.open(link)
+    uvicorn.run(application, host=host, port=port, log_level="warning")
+
+
 # ---------------------------------------------------------------------- integracje i audyt
 
 integration_app = typer.Typer(help="Klienci z tokenami, trybami zapisu i zakresami.")

@@ -2,7 +2,7 @@
 
 Osobista, niezależna od providera pamięć dla AI. Cortex przechowuje wiedzę o użytkowniku, projektach, zasobach, decyzjach i doświadczeniach jako graf encji, faktów i relacji, a agentom (Claude, Codex, Gemini i inni) udostępnia ją przez MCP: tylko potrzebny fragment, w zadanym budżecie tokenów, z podanym źródłem każdego faktu.
 
-> Status: **etapy 1–3, 5 i 6 gotowe, panel (4) odłożony.** Model danych z historią wersji, wyszukiwanie, graf, CLI, serwer MCP dla Claude, Codex i Gemini (`get_context` w budżecie tokenów), zapis agentów przez kolejkę propozycji z wykrywaniem duplikatów i sprzeczności, integracje z tokenami i trybami zapisu, audyt, serwer zdalny (HTTP + Docker + Caddy), hooki dla Claude Code, Codex i Gemini (`cortex setup`).
+> Status: **etapy 1–6 gotowe.** Model danych z historią wersji, wyszukiwanie, graf, CLI, serwer MCP dla Claude, Codex i Gemini (`get_context` w budżecie tokenów), zapis agentów przez kolejkę propozycji z wykrywaniem duplikatów i sprzeczności, integracje z tokenami i trybami zapisu, audyt, serwer zdalny (HTTP + Docker + Caddy), hooki dla Claude Code, Codex i Gemini (`cortex setup`), panel webowy (`cortex ui`).
 
 ## Po co
 
@@ -42,6 +42,15 @@ uv run cortex search postgres
 uv run cortex entity show "Sklep Demo"
 uv run cortex related Ja --depth 3
 ```
+
+## Panel webowy
+
+```bash
+cortex ui            # wypisuje link z kluczem: http://localhost:8770/login?key=...
+cortex ui --open     # od razu otwiera przeglądarkę
+```
+
+Wyszukiwarka z filtrami, szczegóły encji i faktów z historią (edycja, korekta, zastąpienie, archiwizacja, usuwanie), eksplorator grafu (1–3 kroki), podgląd kontekstu w budżecie tokenów (także „oczami” wybranej integracji), kolejka propozycji, konflikty, integracje z tokenami i audyt. Panel słucha tylko na localhost; klucz panelu daje pełne prawa, a token integracji wpuszcza w trybie tylko do odczytu, w jej zakresach. Stały klucz: zmienna `CORTEX_UI_KEY`. Szczegóły: [ADR 0006](docs/adr/0006-panel.md).
 
 ## Pamięć w agentach (MCP)
 

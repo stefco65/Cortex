@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_field, options, badge, status as st, sens, object_actions with context %}
+{% block title %}{{ entity.name }}{% endblock %}
+{% block content %}
+{% set here = "/entity/" ~ entity.id %}
+<div class="row between">
+  <div>
+    <h1>{{ entity.name }} {{ badge(entity.type) }} {{ st(entity.status) }} {{ sens(entity.sensitivity) }}</h1>
+    <p class="muted"><code>{{ entity.id }}</code> · {{ entity.scope }} · v{{ entity.version }} · zmieniono {{ entity.updated_at|when }}
+      {% if entity.aliases %} · aliasy: {{ entity.aliases|join(", ") }}{% endif %}</p>
+  </div>
+  <div class="row">
+    <a class="button ghost" href="{{ url('/graph', focus=entity.id, depth=2) }}">Graf</a>
+    <a class="button ghost" href="{{ url('/context', task=entity.name, run=1) }}">Kontekst</a>
+  </div>
+</div>
+{% if entity.summary %}<p class="lead">{{ entity.summary }}</p>{% endif %}
+{% if entity.attributes %}<details><summary>Atrybuty</summary><pre>{{ entity.attributes|tojson_pretty }}</pre></details>{% endif %}
+
+<div class="cols">
+<section>
+  <div class="row between">
+    <h2>Fakty <span class="muted">({{ fact_count }})</span></h2>
+    <a href="{{ url(here, all=(not show_all) and 1 or None) }}">{{ "tylko aktywne" if show_all else "pokaż też nieaktywne" }}</a>
+  </div>
+  {% for kind, facts in facts_by_kind|dictsort %}
+    <h3>{{ kind }}</h3>
+    <ul class="facts">
+    {% for f in facts %}
+      <li class="s-{{ f.status }}"><a href="/fact/{{ f.id }}">{{ f.content }}</a>
+        <span class="meta">{{ badge(f.provenance, "prov") }} {{ st(f.status) }} {{ sens(f.sensitivity) }}
+        {% if f.scope != entity.scope %}<span class="muted">{{ f.scope }}</span>{% endif %}</span></li>
+    {% endfor %}
+    </ul>
+  {% else %}<p class="muted">Brak faktów.</p>
+  {% endfor %}
+  {% if about %}
+    <h3>Wspomniana w faktach innych encji</h3>
+    <ul class="facts">{% for f in about %}<li><a href="/fact/{{ f.id }}">{{ f.content }}</a></li>{% endfor %}</ul>
+  {% endif %}
+
+  {% if owner and entity.status != "deleted" %}
+  <details class="card" {% if not fact_count %}open{% endif %}><summary>+ Dodaj fakt</summary>
+    <form method="post" action="{{ here }}/fact" class="grid">{{ csrf_field() }}<input type="hidden" name="next" value="{{ here }}">
+      <label class="wide">Treść <textarea name="content" rows="2" required placeholder="Jedno samodzielne zdanie."></textarea></label>
+      <label>Rodzaj <select name="kind">{{ options(FactKind|map(attribute="value"), "note") }}</select></label>
+      <label>Pochodzenie <select name="provenance">{{ options(Provenance|map(attribute="value"), "user_stated") }}</select></label>
+      <label>Dotyczy też (nazwy/id, po przecinku) <input name="about"></label>
+      <label>Zakres <input name="scope" placeholder="{{ entity.scope }}"></label>
+      <label>Wrażliwość <select name="sensitivity">{{ options(Sensitivity|map(attribute="value"), "", "jak encja") }}</select></label>
+      <label>Powód <input name="reason"></label>
+      <div class="wide"><button>Dodaj fakt</button></div>
+    </form>
+  </details>
+  {% endif %}
+</section>
+
+<aside>
+  <h2>Relacje</h2>
+  <ul class="relations">
+  {% for r in relations %}
+    <li class="s-{{ r.status }}">
+      {% if r.source_id == entity.id %}→ <b>{{ r.type }}</b> <a href="/entity/{{ r.target_id }}">{{ names[r.target_id] }}</a>
+      {% else %}← <a href="/entity/{{ r.source_id }}">{{ names[r.source_id] }}</a> <b>{{ r.type }}</b>{% endif %}
+      {{ st(r.status) }}
+      {% if owner %}<details class="inline"><summary>…</summary>{{ object_actions(r, here) }}
+        <div hx-get="/object/{{ r.id }}/history" hx-trigger="toggle from:closest details once">historia…</div></details>{% endif %}
+    </li>
+  {% else %}<li class="muted">Brak relacji.</li>
+  {% endfor %}
+  </ul>
+  {% if owner and entity.status != "deleted" %}
+  <details class="card"><summary>+ Dodaj relację</summary>
+    <form method="post" action="{{ here }}/relate" class="grid one">{{ csrf_field() }}<input type="hidden" name="next" value="{{ here }}">
+      <label>Kierunek <select name="direction"><option value="out">{{ entity.name }} → cel</option><option value="in">cel → {{ entity.name }}</option></select></label>
+      <label>Typ <select name="type">{{ options(relation_types, "uses") }}</select></label>
+      <label>Druga encja (nazwa albo id) <input name="target" required></label>
+      <label>Powód <input name="reason"></label>
+      <button>Dodaj</button>
+    </form>
+  </details>
+  {% endif %}
+
+  {% if owner and entity.status != "deleted" %}
+  <h2>Edycja</h2>
+  <details class="card"><summary>Zmień encję</summary>
+    <form method="post" action="{{ here }}/edit" class="grid one">{{ csrf_field() }}<input type="hidden" name="next" value="{{ here }}">
+      <label>Nazwa <input name="name" value="{{ entity.name }}" required></label>
+      <label>Typ <select name="type">{{ options(entity_types, entity.type) }}{% if entity.type not in entity_types %}<option selected>{{ entity.type }}</option>{% endif %}</select></label>
+      <label>Streszczenie <textarea name="summary" rows="3">{{ entity.summary or "" }}</textarea></label>
+      <label>Aliasy <input name="aliases" value="{{ entity.aliases|join(', ') }}"></label>
+      <label>Zakres <input name="scope" value="{{ entity.scope }}"></label>
+      <label>Wrażliwość <select name="sensitivity">{{ options(Sensitivity|map(attribute="value"), entity.sensitivity) }}</select></label>
+      <label>Powód zmiany <input name="reason"></label>
+      <button>Zapisz</button>
+    </form>
+  </details>
+  {{ object_actions(entity, here) }}
+  {% endif %}
+
+  <h2>Historia</h2>
+  {% include "_history.html" %}
+  {% if audit %}
+  <h2>Audyt</h2>
+  <ul class="audit">{% for a in audit %}<li><span class="muted">{{ a.at|when }}</span> {{ a.actor }} · {{ a.operation }}{% if not a.ok %} ✗{% endif %}</li>{% endfor %}</ul>
+  {% endif %}
+</aside>
+</div>
+{% endblock %}

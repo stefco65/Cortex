@@ -1,0 +1,9 @@
+<ol class="history">
+{% for r in history|reverse %}
+  <li><span class="muted">{{ r.at|when }}</span> <b>v{{ r.version }} {{ r.change }}</b>
+    <span class="muted">· {{ r.actor }}</span>{% if r.reason %} · {{ r.reason }}{% endif %}
+    {% if r.snapshot %}<details><summary>stan</summary><pre>{{ r.snapshot|tojson_pretty }}</pre></details>{% endif %}
+  </li>
+{% else %}<li class="muted">Brak historii.</li>
+{% endfor %}
+</ol>

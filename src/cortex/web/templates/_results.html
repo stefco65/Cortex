@@ -1,0 +1,22 @@
+{% from "_macros.html" import status as st, badge with context %}
+{% if not rows %}
+  <p class="muted">{% if q %}Nic nie znaleziono dla „{{ q }}”.{% else %}Pamięć jest pusta. {% if owner %}<a href="/entity/new">Dodaj pierwszą encję</a> albo uruchom <code>cortex demo</code>.{% endif %}{% endif %}</p>
+{% else %}
+<p class="muted">{{ rows|length }} {% if q %}wyników{% else %}ostatnio zmienionych{% endif %}</p>
+<ul class="results">
+{% for row in rows %}{% set h = row.hit %}
+  <li>
+  {% if h.object_type == "entity" %}
+    <a class="title" href="/entity/{{ h.object_id }}">{{ h.title }}</a>
+    {{ badge(h.subtype) }} <span class="muted">{{ h.scope }}</span> {{ st(h.status) }}
+    {% if h.snippet %}<div class="snippet">{{ h.snippet|hl }}</div>{% endif %}
+  {% else %}
+    <a class="fact" href="/fact/{{ h.object_id }}">{{ h.snippet|hl }}</a>
+    <div class="meta">{{ badge(h.subtype) }}
+      {% if row.subject %}<a href="/entity/{{ row.subject[0] }}">{{ row.subject[1] }}</a>{% endif %}
+      <span class="muted">{{ h.scope }}</span> {{ st(h.status) }}</div>
+  {% endif %}
+  </li>
+{% endfor %}
+</ul>
+{% endif %}

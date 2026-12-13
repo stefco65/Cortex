@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_field, badge with context %}
+{% block title %}Propozycje{% endblock %}
+{% block content %}
+<div class="row between">
+  <h1>Propozycje agentów</h1>
+  <nav class="tabs-nav">{% for s, label in [("pending","czekające"),("accepted","przyjęte"),("rejected","odrzucone"),("duplicate","duplikaty"),("all","wszystkie")] %}
+    <a href="{{ url('/proposals', status=s) }}" {% if s == status %}class="on"{% endif %}>{{ label }}</a>{% endfor %}</nav>
+</div>
+{% for p in proposals %}{% set d = p.payload %}
+<article class="card proposal">
+  <header class="row between">
+    <div>{{ badge(p.kind) }} <span class="muted">od <b>{{ p.created_by }}</b> · {{ p.created_at|when }} · {{ p.scope }} · <code>{{ p.id }}</code></span></div>
+    {% if p.status != "pending" %}<div>{{ badge(p.status, "st") }} <span class="muted">{{ p.decided_by }} {{ p.decided_at|when }}</span>
+      {% if p.result_id %} → {% if p.result_id.startswith('fct_') %}<a href="/fact/{{ p.result_id }}">{{ p.result_id }}</a>{% else %}<code>{{ p.result_id }}</code>{% endif %}{% endif %}</div>{% endif %}
+  </header>
+  {% if p.kind == "new_relation" %}
+    <p class="big"><a href="/entity/{{ d.source_id }}">{{ d.source_name or names.get(d.source_id) }}</a> — <b>{{ d.type }}</b> → <a href="/entity/{{ d.target_id }}">{{ d.target_name or names.get(d.target_id) }}</a></p>
+  {% else %}
+    <p>Encja:
+      {% if d.subject_id %}<a href="/entity/{{ d.subject_id }}">{{ names.get(d.subject_id, d.subject_id) }}</a>
+      {% elif d.new_subject %}<b>NOWA</b> {{ badge(d.new_subject.type) }} {{ d.new_subject.name }}
+      {% elif d.fact_id and facts.get(d.fact_id) %}<a href="/entity/{{ facts[d.fact_id].subject_id }}">{{ names.get(facts[d.fact_id].subject_id, "") }}</a>{% endif %}
+      {% if d.kind %}{{ badge(d.kind) }}{% endif %}{% if d.provenance %} {{ badge(d.provenance, "prov") }}{% endif %}</p>
+    {% if d.fact_id %}<p class="was">Było: <a href="/fact/{{ d.fact_id }}">{{ d.previous_content }}</a></p>{% endif %}
+    {% if d.content %}<p class="big">{{ d.content }}</p>{% endif %}
+  {% endif %}
+  {% if p.reason %}<p class="muted">Powód: {{ p.reason }}</p>{% endif %}
+  {% if d.source %}<p class="muted">Źródło: {{ d.source.title or d.source.uri or d.source.kind }}</p>{% endif %}
+  {% for m in p.checks.get("duplicates", []) %}<p class="flash warn">Możliwy duplikat ({{ "%.0f"|format(m.similarity * 100) }}%): <a href="/fact/{{ m.fact_id }}">{{ m.content }}</a></p>{% endfor %}
+  {% for m in p.checks.get("conflicts", []) %}<p class="flash warn">Możliwy konflikt: <a href="/fact/{{ m.fact_id }}">{{ m.content }}</a></p>{% endfor %}
+  {% if p.decision_note %}<p class="muted">Notatka: {{ p.decision_note }}</p>{% endif %}
+
+  {% if p.status == "pending" %}
+  <div class="decide">
+    <form method="post" action="/proposals/{{ p.id }}/accept" class="grid one">{{ csrf_field() }}<input type="hidden" name="next" value="/proposals">
+      {% if d.content and p.kind != "archive_fact" %}<label>Treść (możesz poprawić przed akceptacją)<textarea name="content" rows="2">{{ d.content }}</textarea></label>{% endif %}
+      {% if p.kind == "new_fact" and (p.checks.get("duplicates") or p.checks.get("conflicts")) %}
+      <label>Zamiast dodawać, zastąp fakt <select name="supersede"><option value="">— nie, dodaj nowy —</option>
+        {% for m in p.checks.get("duplicates", []) + p.checks.get("conflicts", []) %}<option value="{{ m.fact_id }}">{{ m.content|truncate(80) }}</option>{% endfor %}</select></label>
+      {% endif %}
+      <input name="note" placeholder="notatka (opcjonalnie)">
+      <button>Akceptuj</button>
+    </form>
+    <form method="post" action="/proposals/{{ p.id }}/reject" class="grid one">{{ csrf_field() }}<input type="hidden" name="next" value="/proposals">
+      {% if p.checks.get("duplicates") %}<label>Duplikat faktu <select name="duplicate_of"><option value="">— nie —</option>
+        {% for m in p.checks.duplicates %}<option value="{{ m.fact_id }}">{{ m.content|truncate(80) }}</option>{% endfor %}</select></label>{% endif %}
+      <input name="note" placeholder="dlaczego odrzucasz">
+      <button class="ghost">Odrzuć</button>
+    </form>
+  </div>
+  {% endif %}
+</article>
+{% else %}
+<p class="muted">{% if status == "pending" %}Brak propozycji do przejrzenia.{% else %}Brak propozycji.{% endif %}</p>
+{% endfor %}
+{% endblock %}

@@ -64,7 +64,21 @@ Adres: `https://cortex.example.com/mcp`, nagłówek `Authorization: Bearer ctx_�
   ```
 - **Claude Desktop:** plik konfiguracyjny obsługuje tylko serwery stdio, więc zdalny Cortex podłącza się przez most, np. `npx mcp-remote https://cortex.example.com/mcp --header "Authorization: Bearer ctx_…"` jako `command`/`args` (nie testowane), albo lokalny `cortex mcp` na kopii bazy.
 
-## 5. Audyt
+## 5. Panel na serwerze
+
+Najprościej i najbezpieczniej przez tunel SSH, bez wystawiania panelu do sieci:
+
+```bash
+ssh -L 8770:127.0.0.1:8770 serwer
+# na serwerze:
+CORTEX_UI_KEY=$(openssl rand -base64 24) cortex ui     # albo: docker compose exec cortex cortex ui
+```
+
+Potem na laptopie otwórz link wypisany przez `cortex ui` (`http://localhost:8770/login?key=…`).
+
+Panel za Caddy (publiczna domena) wymaga jawnej zgody: `cortex ui --host 0.0.0.0 --allow-remote --allowed-host panel.example.com`, stałego klucza w `CORTEX_UI_KEY` i TLS. Ciasteczko sesji jest wtedy oznaczone `Secure`. Token integracji daje w panelu tylko odczyt w zakresach tej integracji.
+
+## 5a. Audyt
 
 Każde wywołanie narzędzia MCP trafia do dziennika: kiedy, która integracja, kanał (`mcp-stdio`/`mcp-http`), operacja, identyfikatory obiektów i wynik. Bez treści faktów.
 

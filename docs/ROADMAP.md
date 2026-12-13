@@ -58,10 +58,10 @@ Każdy etap kończy się czymś używalnym. Etap 1 jest rozpisany na zadania; ko
 
 **Etap 3** ✅. Narzędzia MCP `remember`, `update_fact`, `relate`, `report_conflict`; kolejka propozycji (`cortex proposal`, interaktywne `cortex review`), deduplikacja dokładna i leksykalna, wykrywanie możliwych sprzeczności, konflikty (`cortex conflict`), oznaczanie konfliktów w kontekście, blokada sekretów. Odstępstwa ([ADR 0003](adr/0003-proposals.md)): propozycje w osobnej tabeli, `report_task_outcome` zastąpione przez `remember`, deduplikacja semantyczna (sqlite-vec + lokalny model) odłożona do decyzji o zależności od modelu.
 
-**Etap 4.** Panel webowy (lekki: serwowany przez ten sam proces), kolejno: propozycje, konflikty, podgląd kontekstu, szczegóły encji, eksplorator grafu.
+**Etap 4** ✅. Panel webowy `cortex ui` (Starlette + Jinja + HTMX, Cytoscape.js, bez kroku budowania): wyszukiwarka z filtrami, szczegóły encji i faktów z historią i edycją/korektą/zastąpieniem, eksplorator grafu 1–3 kroki, podgląd kontekstu z budżetem (również jako wybrana integracja), kolejka propozycji, konflikty, integracje z tokenami i audyt. Tylko localhost, klucz właściciela albo token integracji (tylko odczyt), CSRF, CSP, audyt zmian. Szczegóły: [ADR 0006](adr/0006-panel.md).
 
 **Etap 5** ✅. Integracje z tokenami (`cortex integration`), tryby `read`/`propose`/`write` z wąską auto-akceptacją, zakresy per integracja (te same reguły dla stdio i HTTP), Streamable HTTP wymagający tokenu, ochrona przed DNS rebinding, audyt bez treści (`cortex audit`), walidacja `secret_ref`, Docker + Caddy z TLS, `cortex backup`. Szczegóły: [DEPLOYMENT](DEPLOYMENT.md), [ADR 0004](adr/0004-security.md).
 
 **Etap 6** ✅. `cortex hook` (start sesji z rozpoznaniem projektu po katalogu, trafny kontekst przy poleceniu, raz na sesję prośba o zapis ustaleń) dla Claude Code, Codex CLI i Gemini CLI; `cortex setup` (MCP, hooki, blok instrukcji w `CLAUDE.md`/`AGENTS.md`/`GEMINI.md`, `--remove`); `cortex import-notes` (notatki jako propozycje). Import historii rozmów z ekstrakcją modelem odłożony ([ADR 0005](adr/0005-hooks.md)).
 
-**Dalej:** panel (etap 4), deduplikacja semantyczna (sqlite-vec), import historii rozmów, próba na żywych klientach.
+**Dalej:** deduplikacja semantyczna (sqlite-vec), import historii rozmów, próba na żywych klientach.

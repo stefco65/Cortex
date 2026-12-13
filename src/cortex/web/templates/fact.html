@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_field, options, badge, status as st, sens, object_actions with context %}
+{% block title %}Fakt{% endblock %}
+{% block content %}
+{% set here = "/fact/" ~ fact.id %}
+<p class="muted"><a href="/entity/{{ fact.subject_id }}">← {{ subject.name if subject else fact.subject_id }}</a></p>
+<h1 class="fact-title">{{ fact.content or "[treść usunięta]" }}</h1>
+<p>{{ badge(fact.kind) }} {{ badge(fact.provenance, "prov") }} {{ st(fact.status) }} {{ sens(fact.sensitivity) }}
+  <span class="muted"><code>{{ fact.id }}</code> · {{ fact.scope }} · v{{ fact.version }} · od {{ fact.created_by }} · zmieniono {{ fact.updated_at|when }}</span></p>
+{% if fact.valid_from or fact.valid_to %}<p class="muted">Obowiązuje {{ fact.valid_from|when or "—" }} → {{ fact.valid_to|when or "teraz" }}</p>{% endif %}
+{% if about %}<p>Dotyczy też: {% for id, name in about %}<a href="/entity/{{ id }}">{{ name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+{% if fact.supersedes_id %}<p>Zastępuje: <a href="/fact/{{ fact.supersedes_id }}">{{ fact.supersedes_id }}</a></p>{% endif %}
+{% for s in successors %}<p class="flash warn">Zastąpiony przez: <a href="/fact/{{ s.id }}">{{ s.content }}</a></p>{% endfor %}
+{% if source %}<p>Źródło: {{ badge(source.kind) }} {{ source.title or "" }} {% if source.uri %}<code>{{ source.uri }}</code>{% endif %}
+  {% if source.excerpt %}<blockquote>{{ source.excerpt }}</blockquote>{% endif %}</p>{% endif %}
+{% for c in conflicts %}<p class="flash {{ 'warn' if c.status == 'open' else 'ok' }}">Konflikt {{ c.status }}: {{ c.reason }} {% if owner %}<a href="/conflicts?status={{ 'open' if c.status == 'open' else 'all' }}">→ konflikty</a>{% endif %}</p>{% endfor %}
+
+<div class="cols">
+<section>
+{% if owner and fact.status not in ("superseded", "deleted") %}
+  <h2>Zmień</h2>
+  <div class="tabs">
+  <details class="card" open><summary>Korekta — fakt był błędny od początku</summary>
+    <form method="post" action="{{ here }}/correct" class="grid one">{{ csrf_field() }}<input type="hidden" name="next" value="{{ here }}">
+      <textarea name="content" rows="3" required>{{ fact.content }}</textarea>
+      <input name="reason" placeholder="powód korekty">
+      <button>Popraw (ten sam id, nowa wersja)</button>
+    </form>
+  </details>
+  <details class="card"><summary>Zastąpienie — świat się zmienił</summary>
+    <form method="post" action="{{ here }}/supersede" class="grid one">{{ csrf_field() }}<input type="hidden" name="next" value="{{ here }}">
+      <textarea name="content" rows="3" required placeholder="Nowy stan, np. „Baza: PostgreSQL 16”."></textarea>
+      <input name="reason" placeholder="co się zmieniło">
+      <button>Zastąp (nowy fakt, stary w historii)</button>
+    </form>
+  </details>
+  <details class="card"><summary>Metadane</summary>
+    <form method="post" action="{{ here }}/edit" class="grid">{{ csrf_field() }}<input type="hidden" name="next" value="{{ here }}">
+      <label>Rodzaj <select name="kind">{{ options(FactKind|map(attribute="value"), fact.kind) }}</select></label>
+      <label>Pochodzenie <select name="provenance">{{ options(Provenance|map(attribute="value"), fact.provenance) }}</select></label>
+      <label>Zakres <input name="scope" value="{{ fact.scope }}"></label>
+      <label>Wrażliwość <select name="sensitivity">{{ options(Sensitivity|map(attribute="value"), fact.sensitivity) }}</select></label>
+      <label class="wide">Powód <input name="reason"></label>
+      <div class="wide"><button>Zapisz</button></div>
+    </form>
+  </details>
+  </div>
+{% endif %}
+{{ object_actions(fact, here) }}
+</section>
+<aside>
+  <h2>Historia</h2>
+  {% include "_history.html" %}
+  {% if audit %}
+  <h2>Audyt</h2>
+  <ul class="audit">{% for a in audit %}<li><span class="muted">{{ a.at|when }}</span> {{ a.actor }} · {{ a.operation }}{% if not a.ok %} ✗{% endif %}</li>{% endfor %}</ul>
+  {% endif %}
+</aside>
+</div>
+{% endblock %}

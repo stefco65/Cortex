@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_field, options with context %}
+{% block title %}Nowa encja{% endblock %}
+{% block content %}
+<h1>Nowa encja</h1>
+<form method="post" action="/entity" class="card grid">
+  {{ csrf_field() }}<input type="hidden" name="next" value="/entity/new">
+  <label>Nazwa <input name="name" required></label>
+  <label>Typ <select name="type">{{ options(entity_types, "project") }}</select></label>
+  <label class="wide">Streszczenie <textarea name="summary" rows="2"></textarea></label>
+  <label>Aliasy (po przecinku) <input name="aliases"></label>
+  <label>Zakres <input name="scope" value="global" placeholder="global, private, work, project:slug"></label>
+  <label>Wrażliwość <select name="sensitivity">{{ options(Sensitivity|map(attribute="value"), "normal") }}</select></label>
+  <label>Powód <input name="reason"></label>
+  <div class="wide"><button>Dodaj</button></div>
+</form>
+{% endblock %}

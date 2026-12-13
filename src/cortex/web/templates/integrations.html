@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_field, badge with context %}
+{% block title %}Integracje{% endblock %}
+{% block content %}
+<h1>Integracje</h1>
+<p class="muted">Każdy klient (Claude, Codex, Gemini…) ma własny token, tryb zapisu i zakresy. Token tylko do odczytu pozwala też zajrzeć do panelu w granicach tych zakresów.</p>
+{% if new_token %}
+<div class="flash ok token"><b>Token integracji {{ new_token[0] }}</b> — skopiuj teraz, nie pokażemy go ponownie:
+  <input readonly value="{{ new_token[1] }}" class="mono" id="new-token" autofocus></div>
+{% endif %}
+<table class="list">
+<thead><tr><th>nazwa</th><th>tryb</th><th>zakresy</th><th>auto-akceptacja</th><th>token</th><th>ostatnio</th><th></th></tr></thead>
+<tbody>
+{% for i in integrations %}
+<tr class="{{ 'revoked' if i.revoked_at }}">
+  <td><b>{{ i.name }}</b>{% if i.revoked_at %} {{ badge("unieważniona", "st") }}{% endif %}</td>
+  <td>{{ badge(i.mode) }}</td>
+  <td>{{ (i.scopes or ["wszystkie"])|join(", ") }}</td>
+  <td class="muted">{% if i.mode == "write" %}{{ i.auto_kinds|join(", ") or "—" }}{% else %}—{% endif %}</td>
+  <td><code>{{ i.token_hint }}</code></td>
+  <td class="muted">{{ i.last_used_at|when or "nigdy" }}</td>
+  <td>
+    <details><summary>Zmień…</summary>
+      <form method="post" action="/integrations/{{ i.name }}/edit" class="grid one">{{ csrf_field() }}<input type="hidden" name="next" value="/integrations">
+        <label>Tryb <select name="mode">{% for m in IntegrationMode %}<option{% if m == i.mode %} selected{% endif %}>{{ m.value }}</option>{% endfor %}</select></label>
+        <label>Zakresy <input name="scopes" value="{{ (i.scopes or [])|join(', ') }}" placeholder="puste = wszystkie"></label>
+        <fieldset><legend>Auto-akceptacja w trybie write</legend>
+          {% for k in fact_kinds %}<label class="check"><input type="checkbox" name="auto_kinds" value="{{ k }}"{% if k in i.auto_kinds %} checked{% endif %}> {{ k }}</label>{% endfor %}</fieldset>
+        <button>Zapisz</button>
+      </form>
+      <form method="post" action="/integrations/{{ i.name }}/rotate">{{ csrf_field() }}<button class="ghost small">Nowy token</button></form>
+      {% if not i.revoked_at %}<form method="post" action="/integrations/{{ i.name }}/revoke">{{ csrf_field() }}<button class="danger small">Unieważnij token</button></form>{% endif %}
+    </details>
+  </td>
+</tr>
+{% else %}<tr><td colspan="7" class="muted">Brak integracji.</td></tr>
+{% endfor %}
+</tbody></table>
+
+<details class="card"><summary>+ Nowa integracja</summary>
+  <form method="post" action="/integrations" class="grid">{{ csrf_field() }}<input type="hidden" name="next" value="/integrations">
+    <label>Nazwa <input name="name" required pattern="[a-z0-9][a-z0-9._\-]{0,39}" placeholder="np. claude-laptop"></label>
+    <label>Tryb <select name="mode">{% for m in IntegrationMode %}<option{% if m.value == "propose" %} selected{% endif %}>{{ m.value }}</option>{% endfor %}</select></label>
+    <label class="wide">Zakresy (po przecinku) <input name="scopes" placeholder="puste = wszystkie; np. global, project:*"></label>
+    <fieldset class="wide"><legend>Auto-akceptacja w trybie write</legend>
+      {% for k in fact_kinds %}<label class="check"><input type="checkbox" name="auto_kinds" value="{{ k }}"{% if k in default_auto %} checked{% endif %}> {{ k }}</label>{% endfor %}</fieldset>
+    <div class="wide"><button>Utwórz i pokaż token</button></div>
+  </form>
+</details>
+{% endblock %}

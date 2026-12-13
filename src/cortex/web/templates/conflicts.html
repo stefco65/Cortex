@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf_field, badge, status as st with context %}
+{% block title %}Konflikty{% endblock %}
+{% block content %}
+<div class="row between">
+  <h1>Konflikty</h1>
+  <nav class="tabs-nav">{% for s, label in [("open","otwarte"),("resolved","rozstrzygnięte"),("dismissed","odrzucone"),("all","wszystkie")] %}
+    <a href="{{ url('/conflicts', status=s) }}" {% if s == status %}class="on"{% endif %}>{{ label }}</a>{% endfor %}</nav>
+</div>
+{% for c in conflicts %}
+<article class="card">
+  <header class="row between"><div><b>{{ c.reason }}</b></div>
+    <div class="muted">{{ badge(c.status, "st") }} zgłosił {{ c.created_by }} · {{ c.created_at|when }} · <code>{{ c.id }}</code></div></header>
+  <form method="post" action="/conflicts/{{ c.id }}/resolve">{{ csrf_field() }}<input type="hidden" name="next" value="/conflicts">
+  <ul class="facts choose">
+  {% for fid in c.fact_ids %}{% set f = facts.get(fid) %}
+    <li>{% if c.status == "open" and f and f.status not in ("superseded", "deleted") %}<input type="radio" name="keep" value="{{ fid }}" id="k-{{ c.id }}-{{ loop.index }}">{% endif %}
+      <label for="k-{{ c.id }}-{{ loop.index }}">{% if f %}<a href="/fact/{{ fid }}">{{ f.content }}</a> {{ st(f.status) }}
+        <span class="muted">{{ names.get(f.subject_id) }} · {{ f.provenance }} · {{ f.updated_at|when }}</span>{% else %}{{ fid }} (brak){% endif %}
+        {% if c.kept_id == fid %}{{ badge("zachowany") }}{% endif %}</label></li>
+  {% endfor %}
+  </ul>
+  {% if c.resolution %}<p class="muted">Rozstrzygnięcie: {{ c.resolution }}</p>{% endif %}
+  {% if c.status == "open" %}
+    <div class="row">
+      <input name="note" placeholder="notatka" class="grow">
+      <button>Zachowaj zaznaczony, resztę archiwizuj</button>
+    </div>
+  </form>
+  <div class="row">
+    <form method="post" action="/conflicts/{{ c.id }}/dispute">{{ csrf_field() }}<button class="ghost small">Oznacz jako sporne</button></form>
+    <form method="post" action="/conflicts/{{ c.id }}/resolve">{{ csrf_field() }}<input type="hidden" name="note" value="brak sprzeczności"><button class="ghost small">To nie konflikt (odrzuć)</button></form>
+  </div>
+  {% else %}</form>{% endif %}
+</article>
+{% else %}
+<p class="muted">Brak konfliktów.</p>
+{% endfor %}
+{% endblock %}

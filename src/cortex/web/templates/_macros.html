@@ -1,0 +1,39 @@
+{% macro csrf_field() %}<input type="hidden" name="csrf" value="{{ csrf }}">{% endmacro %}
+
+{% macro badge(value, cls="") %}<span class="badge {{ cls }} b-{{ value }}">{{ value }}</span>{% endmacro %}
+
+{% macro status(value) %}{% if value != "active" %}{{ badge(value, "st") }}{% endif %}{% endmacro %}
+
+{% macro sens(value) %}{% if value in ("sensitive", "restricted") %}{{ badge(value, "sens") }}{% endif %}{% endmacro %}
+
+{% macro options(values, selected, blank=None) %}
+  {% if blank is not none %}<option value="">{{ blank }}</option>{% endif %}
+  {% for v in values %}<option value="{{ v }}"{% if v == selected %} selected{% endif %}>{{ v }}</option>{% endfor %}
+{% endmacro %}
+
+{% macro object_actions(obj, next) %}
+{% if owner %}
+<div class="actions">
+  {% if obj.status == "archived" %}
+  <form method="post" action="/object/{{ obj.id }}/restore">{{ csrf_field() }}
+    <input type="hidden" name="next" value="{{ next }}">
+    <button class="small">Przywróć</button></form>
+  {% elif obj.status not in ("superseded", "deleted") %}
+  <form method="post" action="/object/{{ obj.id }}/archive">{{ csrf_field() }}
+    <input type="hidden" name="next" value="{{ next }}">
+    <input name="reason" placeholder="powód (opcjonalnie)" class="short">
+    <button class="small">Archiwizuj</button></form>
+  {% endif %}
+  {% if obj.status != "deleted" %}
+  <details class="danger"><summary>Usuń trwale…</summary>
+    <form method="post" action="/object/{{ obj.id }}/delete">{{ csrf_field() }}
+      <p class="muted">Treść zniknie z bazy i z historii; zostanie tylko ślad usunięcia.
+        Przepisz <code>{{ obj.id }}</code>, aby potwierdzić.</p>
+      <input name="confirm" placeholder="{{ obj.id }}" autocomplete="off" required>
+      <input name="reason" placeholder="powód">
+      <button class="danger">Usuń</button></form>
+  </details>
+  {% endif %}
+</div>
+{% endif %}
+{% endmacro %}

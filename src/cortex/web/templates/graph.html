@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Graf{% endblock %}
+{% block head %}<script src="/static/cytoscape.min.js" defer></script><script src="/static/graph.js" defer></script>{% endblock %}
+{% block content %}
+<form class="filters" method="get" action="/graph">
+  <input name="focus" value="{{ entity.name if entity else '' }}" placeholder="Encja (nazwa albo id)" required class="grow">
+  <select name="depth" title="Liczba kroków od encji">{% for d in range(1, max_depth + 1) %}<option value="{{ d }}"{% if d == depth %} selected{% endif %}>{{ d }} {{ "krok" if d == 1 else "kroki" }}</option>{% endfor %}</select>
+  <details class="dropdown"><summary>{{ "Relacje: " ~ types|join(", ") if types else "Wszystkie relacje" }}</summary>
+    <div class="card">{% for t in relation_types %}<label class="check"><input type="checkbox" name="rtype" value="{{ t }}"{% if t in types %} checked{% endif %}> {{ t }}</label>{% endfor %}</div>
+  </details>
+  <button>Pokaż</button>
+</form>
+{% if entity %}
+<div class="graph-wrap">
+  <div id="graph" data-src="{{ url('/api/graph', focus=entity.id, depth=depth, rtype=types) }}" data-depth="{{ depth }}"></div>
+  <aside id="graph-info" class="card">
+    <h2>{{ entity.name }}</h2>
+    <p class="muted">Kliknij węzeł, aby zobaczyć szczegóły. Podwójne kliknięcie przenosi fokus.</p>
+    <p><a href="/entity/{{ entity.id }}">Szczegóły encji →</a></p>
+  </aside>
+</div>
+<p id="graph-status" class="muted"></p>
+{% else %}
+<p class="muted">Wybierz encję, wokół której pokazać graf.</p>
+<ul class="chips">{% for e in entities %}<li><a href="{{ url('/graph', focus=e.id, depth=2) }}">{{ e.name }}</a></li>{% else %}<li class="muted">Brak encji.</li>{% endfor %}</ul>
+{% endif %}
+{% endblock %}

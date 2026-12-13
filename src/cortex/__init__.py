@@ -1,3 +1,3 @@
 """Cortex: osobista, niezależna od providera pamięć dla AI."""
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"

@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Logowanie{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>Panel Cortex</h1>
+  <p class="muted">Wklej klucz panelu wypisany przez <code>cortex ui</code> (pełne prawa)
+    albo token integracji <code>ctx_…</code> (podgląd tylko do odczytu, w jej zakresach).</p>
+  {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+  <form method="post" action="/login">
+    <input type="hidden" name="next" value="{{ next }}">
+    <input type="password" name="key" placeholder="klucz albo token" autofocus required autocomplete="current-password">
+    <button>Wejdź</button>
+  </form>
+</section>
+{% endblock %}

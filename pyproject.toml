@@ -1,13 +1,16 @@
 [project]
 name = "cortex"
-version = "0.6.0"
+version = "0.7.0"
 description = "Osobista, niezależna od providera pamięć dla AI udostępniana przez MCP"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "jinja2>=3.1",
     "mcp>=2.3,<3",
     "pydantic>=2.10",
+    "starlette>=0.46",
     "typer>=0.15",
+    "uvicorn>=0.34",
 ]
 
 [project.scripts]
