@@ -233,6 +233,7 @@ class MemoryService:
         scope: str = "global",
         sensitivity: Sensitivity = Sensitivity.NORMAL,
         attributes: dict[str, Any] | None = None,
+        reason: str | None = None,
     ) -> Entity:
         attrs = attributes or {}
         _check_attributes(attrs)
@@ -251,7 +252,7 @@ class MemoryService:
             raise CortexError(f"Encja {entity.name!r} już istnieje w zakresie {entity.scope}.")
         with self.store.transaction():
             self.store.put_entity(entity)
-            self._record(entity, ChangeType.CREATE)
+            self._record(entity, ChangeType.CREATE, reason)
         return entity
 
     def update_entity(self, entity_id: str, reason: str | None = None, **changes: Any) -> Entity:
@@ -306,6 +307,7 @@ class MemoryService:
         source_id: str | None = None,
         valid_from: datetime | None = None,
         status: Status = Status.ACTIVE,
+        reason: str | None = None,
     ) -> Fact:
         """Nowy fakt. Domyślnie dziedziczy zakres i wrażliwość encji głównej."""
         content = content.strip()
@@ -330,7 +332,7 @@ class MemoryService:
         )
         with self.store.transaction():
             self.store.put_fact(fact)
-            self._record(fact, ChangeType.CREATE)
+            self._record(fact, ChangeType.CREATE, reason)
         return fact
 
     def _active_fact(self, fact_id: str) -> Fact:
@@ -432,6 +434,7 @@ class MemoryService:
         scope: str | None = None,
         provenance: Provenance = Provenance.USER_STATED,
         source_ref_id: str | None = None,
+        reason: str | None = None,
     ) -> Relation:
         src = self.resolve_entity(source)
         dst = self.resolve_entity(target)
@@ -458,7 +461,7 @@ class MemoryService:
         )
         with self.store.transaction():
             self.store.put_relation(relation)
-            self._record(relation, ChangeType.CREATE)
+            self._record(relation, ChangeType.CREATE, reason)
         return relation
 
     def relations_of(self, entity: str, include_inactive: bool = False) -> list[Relation]:

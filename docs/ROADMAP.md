@@ -6,7 +6,7 @@ Każdy etap kończy się czymś używalnym. Etap 1 jest rozpisany na zadania; ko
 |---|---|---|
 | **1. Fundament** ✅ | Model danych, magazyn, historia, CLI | Pamięć da się wypełnić i przeszukać z terminala |
 | **2. MCP tylko do odczytu** ✅ | `get_context` z budżetem tokenów, `search_memory`, `get_entity` | Claude, Codex i Gemini czytają pamięć lokalnie przez stdio |
-| 3. Zapis przez propozycje | `remember`, `update_fact`, kolejka akceptacji, deduplikacja, konflikty, embeddingi | Agenci rozwijają pamięć pod kontrolą użytkownika |
+| **3. Zapis przez propozycje** ✅ | `remember`, `update_fact`, kolejka akceptacji, deduplikacja, konflikty, embeddingi | Agenci rozwijają pamięć pod kontrolą użytkownika |
 | 4. Panel | Propozycje, konflikty, podgląd kontekstu, potem eksplorator grafu | Kontrola pamięci bez terminala |
 | 5. Bezpieczeństwo i zdalny serwer | Tokeny per integracja, zakresy, `secret_ref`, audyt, Streamable HTTP, Docker | Cortex działa na serwerze zdalnym |
 | 6. Automatyzacja | Hooki klientów (start/koniec sesji), instrukcje integracyjne, import historii | Pamięć używana i uzupełniana bez ręcznego wywoływania |
@@ -56,7 +56,7 @@ Każdy etap kończy się czymś używalnym. Etap 1 jest rozpisany na zadania; ko
 
 **Etap 2** ✅. Serwer MCP (`cortex mcp`, stdio i lokalnie Streamable HTTP), `ContextBuilder` z rankingiem i budżetem tokenów (heurystyka zamiast tiktoken, patrz [ADR 0002](adr/0002-mcp-read-only.md)), tryb orientacyjny i zadaniowy, poziomy szczegółowości `brief/normal/full`, narzędzia `get_context`, `search_memory`, `get_entity`, `get_related`, ograniczanie zakresów per serwer (`-s`), podgląd `cortex context`, instrukcje dla Claude Code/Desktop, Codex i Gemini CLI ([INTEGRATIONS](INTEGRATIONS.md)). Do zrobienia ręcznie: próba na każdym z trzech klientów.
 
-**Etap 3.** Narzędzia zapisu, status `proposed`, kolejka akceptacji w CLI, deduplikacja (dokładna + semantyczna przez sqlite-vec i lokalny model embeddingów), wykrywanie konfliktów, `report_conflict`, `report_task_outcome`.
+**Etap 3** ✅. Narzędzia MCP `remember`, `update_fact`, `relate`, `report_conflict`; kolejka propozycji (`cortex proposal`, interaktywne `cortex review`), deduplikacja dokładna i leksykalna, wykrywanie możliwych sprzeczności, konflikty (`cortex conflict`), oznaczanie konfliktów w kontekście, blokada sekretów. Odstępstwa ([ADR 0003](adr/0003-proposals.md)): propozycje w osobnej tabeli, `report_task_outcome` zastąpione przez `remember`, deduplikacja semantyczna (sqlite-vec + lokalny model) odłożona do decyzji o zależności od modelu.
 
 **Etap 4.** Panel webowy (lekki: serwowany przez ten sam proces), kolejno: propozycje, konflikty, podgląd kontekstu, szczegóły encji, eksplorator grafu.
 

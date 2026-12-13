@@ -12,7 +12,19 @@ from importlib import resources
 from pathlib import Path
 from typing import Any
 
-from cortex.models import Entity, Fact, ObjectType, Relation, Revision, Source, Status
+from cortex.models import (
+    Conflict,
+    ConflictStatus,
+    Entity,
+    Fact,
+    ObjectType,
+    Proposal,
+    ProposalStatus,
+    Relation,
+    Revision,
+    Source,
+    Status,
+)
 from cortex.store.base import RelatedItem, SearchFilters, SearchHit, Snapshot
 
 MAX_DEPTH = 3
@@ -378,6 +390,96 @@ class SqliteStore:
         """Usuwa treść ze wszystkich rewizji obiektu (twarde usunięcie, D-5)."""
         self._exec("UPDATE revisions SET snapshot = NULL WHERE object_id = ?", (object_id,))
 
+    # ------------------------------------------------------------------ propozycje i konflikty
+
+    def put_proposal(self, proposal: Proposal) -> None:
+        self._exec(
+            "INSERT OR REPLACE INTO proposals VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                proposal.id,
+                proposal.kind,
+                proposal.status,
+                json.dumps(proposal.payload, ensure_ascii=False, default=str),
+                proposal.target_id,
+                proposal.reason,
+                proposal.source_id,
+                proposal.scope,
+                json.dumps(proposal.checks, ensure_ascii=False, default=str),
+                proposal.created_by,
+                _ts(proposal.created_at),
+                proposal.decided_by,
+                _ts(proposal.decided_at),
+                proposal.decision_note,
+                proposal.result_id,
+            ),
+        )
+
+    @staticmethod
+    def _proposal_from_row(row: sqlite3.Row) -> Proposal:
+        data = dict(row)
+        data["payload"] = json.loads(data["payload"])
+        data["checks"] = json.loads(data["checks"])
+        return Proposal(**data)
+
+    def get_proposal(self, proposal_id: str) -> Proposal | None:
+        row = self._exec("SELECT * FROM proposals WHERE id = ?", (proposal_id,)).fetchone()
+        return self._proposal_from_row(row) if row else None
+
+    def list_proposals(
+        self, statuses: Sequence[ProposalStatus] | None = None, limit: int = 100
+    ) -> list[Proposal]:
+        status_sql, params = self._in("status", statuses or [])
+        rows = self._exec(
+            f"SELECT * FROM proposals WHERE {status_sql} ORDER BY created_at, id LIMIT ?",
+            [*params, limit],
+        ).fetchall()
+        return [self._proposal_from_row(r) for r in rows]
+
+    def put_conflict(self, conflict: Conflict) -> None:
+        self._exec(
+            "INSERT OR REPLACE INTO conflicts VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (
+                conflict.id,
+                json.dumps(conflict.fact_ids),
+                conflict.reason,
+                conflict.status,
+                conflict.created_by,
+                _ts(conflict.created_at),
+                conflict.resolved_by,
+                _ts(conflict.resolved_at),
+                conflict.resolution,
+                conflict.kept_id,
+            ),
+        )
+
+    @staticmethod
+    def _conflict_from_row(row: sqlite3.Row) -> Conflict:
+        data = dict(row)
+        data["fact_ids"] = json.loads(data["fact_ids"])
+        return Conflict(**data)
+
+    def get_conflict(self, conflict_id: str) -> Conflict | None:
+        row = self._exec("SELECT * FROM conflicts WHERE id = ?", (conflict_id,)).fetchone()
+        return self._conflict_from_row(row) if row else None
+
+    def list_conflicts(
+        self,
+        statuses: Sequence[ConflictStatus] | None = None,
+        fact_id: str | None = None,
+        limit: int = 100,
+    ) -> list[Conflict]:
+        status_sql, params = self._in("status", statuses or [])
+        fact_sql: str = "1"
+        if fact_id:
+            fact_sql = "EXISTS (SELECT 1 FROM json_each(fact_ids) WHERE value = ?)"
+            params.append(fact_id)
+        rows = self._exec(
+            f"""SELECT * FROM conflicts WHERE {status_sql} AND {fact_sql}
+                ORDER BY created_at, id LIMIT ?""",
+            [*params, limit],
+        ).fetchall()
+        return [self._conflict_from_row(r) for r in rows]
+
     # ------------------------------------------------------------------ wyszukiwanie
 
     def _index(
@@ -497,7 +599,15 @@ class SqliteStore:
     # ------------------------------------------------------------------ eksport / import
 
     def is_empty(self) -> bool:
-        for table in ("sources", "entities", "facts", "relations", "revisions"):
+        for table in (
+            "sources",
+            "entities",
+            "facts",
+            "relations",
+            "revisions",
+            "proposals",
+            "conflicts",
+        ):
             if self._exec(f"SELECT 1 FROM {table} LIMIT 1").fetchone():
                 return False
         return True
@@ -516,6 +626,14 @@ class SqliteStore:
                 self._revision_from_row(r)
                 for r in self._exec("SELECT * FROM revisions ORDER BY object_id, version")
             ],
+            proposals=[
+                self._proposal_from_row(r)
+                for r in self._exec("SELECT * FROM proposals ORDER BY id")
+            ],
+            conflicts=[
+                self._conflict_from_row(r)
+                for r in self._exec("SELECT * FROM conflicts ORDER BY id")
+            ],
         )
 
     def load(self, snapshot: Snapshot) -> None:
@@ -531,3 +649,7 @@ class SqliteStore:
                 self.put_relation(relation)
             for revision in snapshot.revisions:
                 self.add_revision(revision)
+            for proposal in snapshot.proposals:
+                self.put_proposal(proposal)
+            for conflict in snapshot.conflicts:
+                self.put_conflict(conflict)

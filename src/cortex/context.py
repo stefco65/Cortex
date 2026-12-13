@@ -19,6 +19,7 @@ from datetime import datetime
 from enum import StrEnum
 
 from cortex.models import (
+    ConflictStatus,
     Entity,
     Fact,
     FactKind,
@@ -113,7 +114,7 @@ class ContextPack:
     text: str = ""
 
 
-def _query_terms(task: str) -> str:
+def query_terms(task: str) -> str:
     """Słowa zadania bez słów funkcyjnych, przycięte do prostych rdzeni (odmiana PL)."""
     terms = []
     for word in _WORD.findall(task.lower()):
@@ -132,6 +133,7 @@ class ContextBuilder:
     def __init__(self, reader: MemoryReader) -> None:
         self.reader = reader
         self._entities: dict[str, Entity | None] = {}
+        self._conflicts: dict[str, str] = {}
 
     def _entity(self, entity_id: str) -> Entity | None:
         if entity_id not in self._entities:
@@ -172,7 +174,7 @@ class ContextBuilder:
 
         seeds: dict[str, float] = {}
         if task:
-            query = _query_terms(task)
+            query = query_terms(task)
             hits = self.reader.search(query, limit=30) if query else []
             best = max((h.score for h in hits), default=0.0) or 1.0
             for hit in hits:
@@ -228,6 +230,8 @@ class ContextBuilder:
             flags.append(str(fact.provenance))
         if fact.sensitivity in (Sensitivity.SENSITIVE, Sensitivity.RESTRICTED):
             flags.append(str(fact.sensitivity))
+        if fact.id in self._conflicts:
+            flags.append(f"zgłoszona sprzeczność {self._conflicts[fact.id]}")
         if detail == Detail.FULL:
             if fact.valid_from:
                 flags.append(f"od {fact.valid_from.date().isoformat()}")
@@ -255,6 +259,11 @@ class ContextBuilder:
         task = (task or "").strip() or None
         budget = max(MIN_BUDGET, min(int(token_budget), MAX_BUDGET))
         moment = now()
+        self._conflicts = {
+            fact_id: conflict.id
+            for conflict in self.reader.store.list_conflicts([ConflictStatus.OPEN], limit=1000)
+            for fact_id in conflict.fact_ids
+        }
         facts, entities, disputed = self._collect(task)
 
         candidates: list[ContextItem] = []

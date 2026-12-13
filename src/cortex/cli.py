@@ -17,12 +17,17 @@ from cortex import __version__
 from cortex.config import load_config
 from cortex.context import DEFAULT_BUDGET, Detail, build_context
 from cortex.demo import load_demo
+from cortex.governance import GovernanceService
 from cortex.jsonl import export_jsonl, import_jsonl
 from cortex.models import (
+    Conflict,
     Entity,
     Fact,
     FactKind,
     ObjectType,
+    Proposal,
+    ProposalKind,
+    ProposalStatus,
     Provenance,
     Relation,
     Revision,
@@ -557,8 +562,14 @@ def mcp(
     ] = "stdio",
     host: Annotated[str, typer.Option("--host")] = "127.0.0.1",
     port: Annotated[int, typer.Option("--port")] = 8765,
+    agent: Annotated[
+        str, typer.Option("--agent", "-a", help="Nazwa integracji, np. claude, codex, gemini.")
+    ] = "mcp",
+    read_only: Annotated[
+        bool, typer.Option("--read-only", help="Bez narzędzi zapisu (remember, update_fact...).")
+    ] = False,
 ) -> None:
-    """Uruchom serwer MCP tylko do odczytu (domyślnie stdio dla lokalnych klientów)."""
+    """Uruchom serwer MCP (domyślnie stdio). Zapis agentów trafia do kolejki propozycji."""
     try:
         config = load_config(state.db)
     except (ValueError, OSError) as exc:
@@ -567,7 +578,13 @@ def mcp(
 
     # Utwórz bazę i zastosuj migracje przed pierwszym wywołaniem narzędzia.
     SqliteStore(config.db_path).close()
-    server = build_server(sqlite_factory(str(config.db_path)), allowed_scopes=scope)
+    server = build_server(
+        sqlite_factory(str(config.db_path)),
+        allowed_scopes=scope,
+        agent=agent,
+        write=not read_only,
+        config=config,
+    )
     if transport == "stdio":
         server.run("stdio")
     elif transport == "http":
@@ -581,3 +598,212 @@ def mcp(
         server.run("streamable-http", host=host, port=port)
     else:
         _fail("Transport musi mieć wartość stdio albo http.")
+
+
+# ---------------------------------------------------------------------- propozycje i konflikty
+
+proposal_app = typer.Typer(help="Propozycje zmian od agentów (kolejka akceptacji).")
+conflict_app = typer.Typer(help="Zgłoszone sprzeczności w pamięci.")
+app.add_typer(proposal_app, name="proposal")
+app.add_typer(conflict_app, name="conflict")
+
+
+@contextmanager
+def _governance() -> Iterator[GovernanceService]:
+    with _service() as svc:
+        yield GovernanceService(svc)
+
+
+def _proposal_lines(svc: MemoryService, p: Proposal) -> list[str]:
+    data = p.payload
+    head = f"{p.id}  {p.kind}  od {p.created_by}  ({p.scope})"
+    if p.status != ProposalStatus.PENDING:
+        head += f" [{p.status}]"
+    lines = [head]
+    if p.kind == ProposalKind.NEW_RELATION:
+        lines.append(f"    {data['source_name']} --{data['type']}--> {data['target_name']}")
+    else:
+        if data.get("fact_id"):
+            lines.append(f"    fakt:   {data['fact_id']}: {data.get('previous_content', '')}")
+        if data.get("subject_id"):
+            subject = svc.store.get_entity(data["subject_id"])
+            lines.append(f"    encja:  {subject.name if subject else data['subject_id']}")
+        elif data.get("new_subject"):
+            new = data["new_subject"]
+            lines.append(f"    encja:  NOWA {new['type']} {new['name']!r}")
+        if data.get("content"):
+            kind = f"({data['kind']}, {data['provenance']}) " if data.get("kind") else ""
+            lines.append(f"    treść:  {kind}{data['content']}")
+    if p.reason:
+        lines.append(f"    powód:  {p.reason}")
+    if data.get("source"):
+        src = data["source"]
+        lines.append(f"    źródło: {src.get('title') or src.get('uri') or src['kind']}")
+    for dup in p.checks.get("duplicates", []):
+        lines.append(
+            f"    ! możliwy duplikat {dup['fact_id']} ({dup['similarity']}): {dup['content']}"
+        )
+    for con in p.checks.get("conflicts", []):
+        lines.append(
+            f"    ! możliwa sprzeczność {con['fact_id']} ({con['similarity']}): {con['content']}"
+        )
+    return lines
+
+
+@proposal_app.command("list")
+def proposal_list(
+    all_: Annotated[bool, typer.Option("--all", help="Także rozpatrzone.")] = False,
+    limit: Annotated[int, typer.Option("--limit", "-n")] = 50,
+) -> None:
+    """Propozycje czekające na decyzję."""
+    with _governance() as gov:
+        items = gov.store.list_proposals(None, limit) if all_ else gov.pending(limit)
+        lines = [line for p in items for line in _proposal_lines(gov.svc, p)]
+        _emit(items, _echo_all(lines or ["Brak propozycji."]))
+
+
+@proposal_app.command("show")
+def proposal_show(proposal_id: str) -> None:
+    """Szczegóły propozycji."""
+    with _governance() as gov:
+        p = gov.get_proposal(proposal_id)
+        _emit(p, _echo_all(_proposal_lines(gov.svc, p)))
+
+
+@proposal_app.command("accept")
+def proposal_accept(
+    proposal_id: str,
+    content: Annotated[
+        str | None, typer.Option("--content", "-c", help="Poprawiona treść.")
+    ] = None,
+    supersede: Annotated[
+        str | None, typer.Option("--supersede", help="Przyjmij jako zastąpienie faktu fct_….")
+    ] = None,
+    note: Annotated[str | None, typer.Option("--note", "-m")] = None,
+) -> None:
+    """Zaakceptuj propozycję (wykonuje zmianę z pełną historią)."""
+    with _governance() as gov:
+        result = gov.accept(proposal_id, content, supersede, note)
+        _emit({"result_id": result}, lambda: typer.echo(f"Zaakceptowano: {result}"))
+
+
+@proposal_app.command("reject")
+def proposal_reject(
+    proposal_id: str,
+    note: Annotated[str | None, typer.Option("--note", "-m")] = None,
+    duplicate_of: Annotated[
+        str | None, typer.Option("--duplicate-of", help="Odrzuć jako duplikat faktu fct_….")
+    ] = None,
+) -> None:
+    """Odrzuć propozycję."""
+    with _governance() as gov:
+        p = gov.reject(proposal_id, note, duplicate_of)
+        _emit(p, lambda: typer.echo(f"Odrzucono: {p.id} ({p.status})"))
+
+
+@app.command()
+def review() -> None:
+    """Przejrzyj kolejkę propozycji: [a]kceptuj, [e]dytuj, [z]astąp, [o]drzuć, [p]omiń, [q]."""
+    with _governance() as gov:
+        items = gov.pending()
+        if not items:
+            typer.echo("Brak propozycji do przejrzenia.")
+            return
+        done = 0
+        for number, p in enumerate(items, start=1):
+            typer.echo(f"\n[{number}/{len(items)}]")
+            for line in _proposal_lines(gov.svc, p):
+                typer.echo(line)
+            while True:
+                choice = typer.prompt("a/e/z/o/p/q", default="p").strip().lower()
+                try:
+                    if choice == "a":
+                        typer.echo(f"  -> {gov.accept(p.id)}")
+                    elif choice == "e":
+                        text = typer.prompt("  nowa treść", default=p.payload.get("content", ""))
+                        typer.echo(f"  -> {gov.accept(p.id, content=text)}")
+                    elif choice == "z":
+                        conflicts = p.checks.get("conflicts", [])
+                        default = conflicts[0]["fact_id"] if conflicts else ""
+                        target = typer.prompt("  zastąp fakt", default=default)
+                        typer.echo(f"  -> {gov.accept(p.id, supersede=target)}")
+                    elif choice == "o":
+                        note = typer.prompt("  powód", default="", show_default=False)
+                        gov.reject(p.id, note or None)
+                        typer.echo("  -> odrzucono")
+                    elif choice == "q":
+                        typer.echo(f"Rozpatrzono {done} z {len(items)}.")
+                        return
+                    elif choice != "p":
+                        continue
+                except CortexError as exc:
+                    typer.secho(f"  Błąd: {exc}", fg=typer.colors.RED, err=True)
+                    continue
+                if choice != "p":
+                    done += 1
+                break
+        typer.echo(f"\nRozpatrzono {done} z {len(items)}.")
+
+
+def _conflict_lines(svc: MemoryService, c: Conflict) -> list[str]:
+    lines = [f"{c.id}  [{c.status}]  od {c.created_by}: {c.reason}"]
+    for fact_id in c.fact_ids:
+        fact = svc.store.get_fact(fact_id)
+        text = f"{fact.content} [{fact.status}]" if fact else "?"
+        mark = " (zachowany)" if c.kept_id == fact_id else ""
+        lines.append(f"    {fact_id}: {text}{mark}")
+    return lines
+
+
+@conflict_app.command("list")
+def conflict_list(all_: Annotated[bool, typer.Option("--all")] = False) -> None:
+    """Otwarte konflikty."""
+    with _governance() as gov:
+        items = gov.store.list_conflicts(None) if all_ else gov.open_conflicts()
+        lines = [line for c in items for line in _conflict_lines(gov.svc, c)]
+        _emit(items, _echo_all(lines or ["Brak konfliktów."]))
+
+
+@conflict_app.command("show")
+def conflict_show(conflict_id: str) -> None:
+    with _governance() as gov:
+        c = gov.get_conflict(conflict_id)
+        _emit(c, _echo_all(_conflict_lines(gov.svc, c)))
+
+
+@conflict_app.command("report")
+def conflict_report(
+    fact_ids: Annotated[list[str], typer.Argument(help="Fakty, które sobie przeczą.")],
+    reason: Annotated[str, typer.Option("--reason", "-r")],
+) -> None:
+    """Zgłoś sprzeczność ręcznie."""
+    with _governance() as gov:
+        c = gov.report_conflict(fact_ids, reason)
+        _emit(c, lambda: typer.echo(f"Zgłoszono: {c.id}"))
+
+
+@conflict_app.command("dispute")
+def conflict_dispute(conflict_id: str) -> None:
+    """Oznacz fakty konfliktu jako sporne do czasu rozstrzygnięcia."""
+    with _governance() as gov:
+        c = gov.mark_disputed(conflict_id)
+        _emit(c, lambda: typer.echo(f"Fakty konfliktu {c.id} oznaczone jako sporne."))
+
+
+@conflict_app.command("resolve")
+def conflict_resolve(
+    conflict_id: str,
+    keep: Annotated[
+        str | None, typer.Option("--keep", "-k", help="Fakt, który zostaje; reszta do archiwum.")
+    ] = None,
+    dismiss: Annotated[
+        bool, typer.Option("--dismiss", help="To nie sprzeczność; fakty bez zmian.")
+    ] = False,
+    note: Annotated[str | None, typer.Option("--note", "-m")] = None,
+) -> None:
+    """Rozstrzygnij konflikt."""
+    if bool(keep) == dismiss:
+        _fail("Podaj dokładnie jedno: --keep fct_… albo --dismiss.")
+    with _governance() as gov:
+        c = gov.resolve_conflict(conflict_id, keep, note)
+        _emit(c, lambda: typer.echo(f"Konflikt {c.id}: {c.status}."))

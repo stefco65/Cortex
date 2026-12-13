@@ -13,6 +13,8 @@ PREFIXES = {
     "relation": "rel",
     "source": "src",
     "revision": "rev",
+    "proposal": "prp",
+    "conflict": "cfl",
 }
 
 

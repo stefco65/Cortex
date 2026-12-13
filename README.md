@@ -2,7 +2,7 @@
 
 Osobista, niezależna od providera pamięć dla AI. Cortex przechowuje wiedzę o użytkowniku, projektach, zasobach, decyzjach i doświadczeniach jako graf encji, faktów i relacji, a agentom (Claude, Codex, Gemini i inni) udostępnia ją przez MCP: tylko potrzebny fragment, w zadanym budżecie tokenów, z podanym źródłem każdego faktu.
 
-> Status: **etap 2, serwer MCP tylko do odczytu.** Model danych, magazyn SQLite z historią wersji, wyszukiwanie, graf, CLI i serwer MCP (`get_context`, `search_memory`, `get_entity`, `get_related`) dla Claude, Codex i Gemini.
+> Status: **etap 3, zapis przez propozycje.** Model danych z historią wersji, wyszukiwanie, graf, CLI, serwer MCP dla Claude, Codex i Gemini (`get_context` w budżecie tokenów, wyszukiwanie, graf) oraz zapis agentów przez kolejkę propozycji z wykrywaniem duplikatów i sprzeczności.
 
 ## Po co
 
@@ -23,6 +23,7 @@ Pełny brief produktowy: [docs/BRIEF.md](docs/BRIEF.md).
 | [docs/FORMAT.md](docs/FORMAT.md) | Format eksportu i importu JSONL |
 | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | Podłączenie Claude Code/Desktop, Codex CLI i Gemini CLI przez MCP |
 | [docs/adr/0002-mcp-read-only.md](docs/adr/0002-mcp-read-only.md) | Decyzje etapu 2: MCP, budżet tokenów, dostęp |
+| [docs/adr/0003-proposals.md](docs/adr/0003-proposals.md) | Decyzje etapu 3: propozycje, duplikaty, konflikty |
 
 ## Stack
 
@@ -44,10 +45,15 @@ uv run cortex related Ja --depth 3
 ```bash
 uv tool install --editable .                       # polecenie `cortex` w PATH
 cortex context "dodaj płatności do sklepu"         # podgląd tego, co dostanie agent
-claude mcp add --scope user --transport stdio cortex -- cortex mcp
-codex mcp add cortex -- cortex mcp
-gemini mcp add --scope user cortex cortex mcp
+claude mcp add --scope user --transport stdio cortex -- cortex mcp --agent claude
+codex mcp add cortex -- cortex mcp --agent codex
+gemini mcp add --scope user cortex cortex mcp --agent gemini
+
+cortex review                                      # zatwierdź to, co agenci chcą zapamiętać
+cortex conflict list                               # zgłoszone sprzeczności
 ```
+
+Agenci nie zmieniają pamięci wprost: `remember`, `update_fact`, `relate` i `report_conflict` tworzą propozycje i zgłoszenia, które zatwierdzasz w `cortex review`. `--read-only` wyłącza zapis.
 
 Szczegóły, Claude Desktop, ograniczanie zakresów (`cortex mcp -s work -s 'project:*'`) i transport HTTP: [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
 

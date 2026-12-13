@@ -7,7 +7,19 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from cortex.models import Entity, Fact, ObjectType, Relation, Revision, Source, Status
+from cortex.models import (
+    Conflict,
+    ConflictStatus,
+    Entity,
+    Fact,
+    ObjectType,
+    Proposal,
+    ProposalStatus,
+    Relation,
+    Revision,
+    Source,
+    Status,
+)
 
 
 @dataclass(frozen=True)
@@ -52,6 +64,8 @@ class Snapshot:
     facts: list[Fact] = field(default_factory=list)
     relations: list[Relation] = field(default_factory=list)
     revisions: list[Revision] = field(default_factory=list)
+    proposals: list[Proposal] = field(default_factory=list)
+    conflicts: list[Conflict] = field(default_factory=list)
 
 
 class MemoryStore(Protocol):
@@ -97,6 +111,21 @@ class MemoryStore(Protocol):
     def add_revision(self, revision: Revision) -> None: ...
     def list_revisions(self, object_id: str) -> list[Revision]: ...
     def scrub_revisions(self, object_id: str) -> None: ...
+
+    # Propozycje i konflikty (etap 3)
+    def put_proposal(self, proposal: Proposal) -> None: ...
+    def get_proposal(self, proposal_id: str) -> Proposal | None: ...
+    def list_proposals(
+        self, statuses: Sequence[ProposalStatus] | None = None, limit: int = 100
+    ) -> list[Proposal]: ...
+    def put_conflict(self, conflict: Conflict) -> None: ...
+    def get_conflict(self, conflict_id: str) -> Conflict | None: ...
+    def list_conflicts(
+        self,
+        statuses: Sequence[ConflictStatus] | None = None,
+        fact_id: str | None = None,
+        limit: int = 100,
+    ) -> list[Conflict]: ...
 
     # Wyszukiwanie i graf
     def search(self, query: str, filters: SearchFilters | None = None) -> list[SearchHit]: ...
