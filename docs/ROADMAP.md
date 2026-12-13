@@ -1,0 +1,63 @@
+# Roadmapa Cortex
+
+Każdy etap kończy się czymś używalnym. Etap 1 jest rozpisany na zadania; kolejne doprecyzujemy po jego zakończeniu.
+
+| Etap | Cel | Wynik |
+|---|---|---|
+| **1. Fundament** | Model danych, magazyn, historia, CLI | Pamięć da się wypełnić i przeszukać z terminala |
+| 2. MCP tylko do odczytu | `get_context` z budżetem tokenów, `search_memory`, `get_entity` | Claude, Codex i Gemini czytają pamięć lokalnie przez stdio |
+| 3. Zapis przez propozycje | `remember`, `update_fact`, kolejka akceptacji, deduplikacja, konflikty, embeddingi | Agenci rozwijają pamięć pod kontrolą użytkownika |
+| 4. Panel | Propozycje, konflikty, podgląd kontekstu, potem eksplorator grafu | Kontrola pamięci bez terminala |
+| 5. Bezpieczeństwo i zdalny serwer | Tokeny per integracja, zakresy, `secret_ref`, audyt, Streamable HTTP, Docker | Cortex działa na serwerze zdalnym |
+| 6. Automatyzacja | Hooki klientów (start/koniec sesji), instrukcje integracyjne, import historii | Pamięć używana i uzupełniana bez ręcznego wywoływania |
+
+## Etap 1: Fundament
+
+**Cel:** stabilny model danych i magazyn, na których zbudujemy wszystko dalej, plus CLI do ręcznej pracy i testów.
+**Poza zakresem:** MCP, embeddingi, LLM, uprawnienia, panel.
+
+**Kryteria ukończenia etapu:**
+- da się dodać encje, fakty, relacje i źródła z CLI i odczytać je z pełną historią zmian;
+- zastąpienie i korekta faktu działają zgodnie z ARCHITECTURE §3.3;
+- wyszukiwanie pełnotekstowe z filtrami po zakresie, typie i statusie;
+- eksport i import JSONL odtwarza identyczny stan;
+- testy pokrywają rdzeń, CI jest zielone.
+
+### Zadania
+
+| # | Zadanie | Szczegóły | Zależy od |
+|---|---|---|---|
+| 1.1 | Akceptacja decyzji D-0…D-7 | Przegląd ARCHITECTURE §8, poprawki w dokumentach | – |
+| 1.2 | Szkielet projektu | `uv`, `pyproject.toml`, `src/cortex`, ruff, mypy, pytest, pre-commit | 1.1 (D-0) |
+| 1.3 | CI | GitHub Actions: lint, typy, testy na Python 3.12 i 3.13 | 1.2 |
+| 1.4 | Modele domenowe | Pydantic: `Entity`, `Fact`, `Relation`, `Source`, `Revision`, enumy (`Scope`, `Status`, `Provenance`, `Sensitivity`, `FactKind`, typy encji i relacji); generator ULID z prefiksem | 1.2 |
+| 1.5 | Schemat i migracje SQLite | Pliki `migrations/0001_init.sql`, runner migracji, WAL, klucze obce, indeksy; FTS5 z tokenizerem `unicode61 remove_diacritics 2` | 1.4 |
+| 1.6 | Warstwa repozytorium | Interfejs `MemoryStore` (protokół) + implementacja `SqliteStore`; transakcje; aktualizacja FTS w tej samej transakcji | 1.5 |
+| 1.7 | Historia wersji | Każdy zapis tworzy `Revision` ze snapshotem; operacje `update`, `correct`, `supersede`, `archive`, `restore`, `delete` (tombstone + czyszczenie FTS) | 1.6 |
+| 1.8 | Usługi rdzenia | `EntityService`, `FactService`, `RelationService`, `SourceService`: walidacja, rozpoznawanie encji po nazwie/aliasie, blokada duplikatów nazw w zakresie | 1.7 |
+| 1.9 | Wyszukiwanie | FTS z rankingiem bm25, filtry `scope[]`, `type`, `kind`, `status`; dopasowanie po aliasach; `get_related(id, types, depth≤3)` przez rekurencyjne CTE | 1.6 |
+| 1.10 | CLI | `cortex init`, `entity add/show/list/edit`, `fact add/show/supersede/correct/archive/delete`, `relate`, `source add`, `search`, `history <id>`; wyjście tekstowe i `--json` | 1.8, 1.9 |
+| 1.11 | Eksport / import | JSONL (jeden obiekt na linię, z rewizjami), wersja formatu w nagłówku; test „eksport → import → identyczny stan” | 1.7 |
+| 1.12 | Konfiguracja | Ścieżka bazy (`CORTEX_DB`, domyślnie `~/.cortex/cortex.db`), plik `config.toml` ze słownikami typów | 1.2 |
+| 1.13 | Dane startowe | Skrypt/seed z przykładowym profilem, 2 projektami, zasobem i decyzją (fikcyjne), używany w testach i demo | 1.10 |
+| 1.14 | Dokumentacja etapu | Aktualizacja README (użycie CLI), opis formatu JSONL, ADR dla decyzji podjętych w trakcie | 1.10, 1.11 |
+
+**Proponowana kolejność:** 1.1 → 1.2 → 1.3 + 1.4 → 1.5 → 1.6 → 1.7 + 1.9 → 1.8 → 1.10 + 1.11 + 1.12 → 1.13 → 1.14.
+
+### Ryzyka etapu 1
+
+- **Zbyt sztywny słownik typów** utrudni pracę agentom w etapie 3. Łagodzenie: słowniki w konfiguracji, typy własne z prefiksem `x:`.
+- **Granularność faktów** (za drobne lub za duże). Łagodzenie: zasada „fakt rozumiany bez kontekstu”, przykłady w seedzie, przegląd na danych Kacpra przed etapem 2.
+- **Wydajność FTS przy polskich odmianach.** Łagodzenie: test na realnych danych; w razie potrzeby trigramy lub wcześniejsze embeddingi.
+
+## Etapy 2–6 (zarys)
+
+**Etap 2.** Serwer MCP (`cortex mcp`, stdio), `ContextBuilder` z rankingiem i budżetem tokenów (tiktoken, oznaczenie szacunku), poziomy szczegółowości (orientacja, zadanie, encja, źródła), konfiguracje dla Claude Code/Desktop, Codex i Gemini CLI, test na każdym z nich.
+
+**Etap 3.** Narzędzia zapisu, status `proposed`, kolejka akceptacji w CLI, deduplikacja (dokładna + semantyczna przez sqlite-vec i lokalny model embeddingów), wykrywanie konfliktów, `report_conflict`, `report_task_outcome`.
+
+**Etap 4.** Panel webowy (lekki: serwowany przez ten sam proces), kolejno: propozycje, konflikty, podgląd kontekstu, szczegóły encji, eksplorator grafu.
+
+**Etap 5.** Transport Streamable HTTP, tokeny per integracja z trybami (odczyt, propozycje, ograniczony zapis), filtrowanie zakresów w repozytorium, audyt, Docker i reverse proxy z TLS, kopie zapasowe.
+
+**Etap 6.** Hooki cyklu życia (np. start i koniec sesji w Claude Code, odpowiedniki w Codex/Gemini, jeśli są), pliki instrukcji dla agentów (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`), import istniejących pamięci i historii.

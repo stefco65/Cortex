@@ -1,0 +1,42 @@
+[project]
+name = "cortex"
+version = "0.0.1"
+description = "Osobista, niezależna od providera pamięć dla AI udostępniana przez MCP"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic>=2.10",
+    "typer>=0.15",
+]
+
+[project.scripts]
+cortex = "cortex.cli:app"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.8",
+    "mypy>=1.13",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/cortex"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.mypy]
+strict = true
+packages = ["cortex"]
+mypy_path = "src"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
