@@ -562,6 +562,60 @@ class SqliteStore:
             result.append(AuditEntry(**data))
         return result
 
+    # ------------------------------------------------------------------ wektory (dodatek)
+
+    def put_embedding(
+        self, object_id: str, model: str, version: int, vector: bytes, dim: int
+    ) -> None:
+        self._exec(
+            """INSERT INTO embeddings (object_id, model, version, dim, vector, updated_at)
+               VALUES (?, ?, ?, ?, ?, datetime('now'))
+               ON CONFLICT (object_id) DO UPDATE SET model = excluded.model,
+                 version = excluded.version, dim = excluded.dim, vector = excluded.vector,
+                 updated_at = excluded.updated_at""",
+            [object_id, model, version, dim, vector],
+        )
+
+    def list_embeddings(self, model: str) -> list[tuple[str, bytes]]:
+        rows = self._exec(
+            """SELECT e.object_id, e.vector FROM embeddings e JOIN facts f ON f.id = e.object_id
+               WHERE e.model = ? AND e.version = f.version
+                 AND f.status IN ('active', 'disputed')""",
+            [model],
+        ).fetchall()
+        return [(r["object_id"], r["vector"]) for r in rows]
+
+    def stale_embeddings(self, model: str, limit: int = 10_000) -> list[Fact]:
+        """Aktywne fakty bez aktualnego wektora dla modelu."""
+        rows = self._exec(
+            """SELECT f.* FROM facts f
+               LEFT JOIN embeddings e ON e.object_id = f.id AND e.model = ?
+               WHERE f.status IN ('active', 'disputed')
+                 AND (e.object_id IS NULL OR e.version != f.version)
+               LIMIT ?""",
+            [model, limit],
+        ).fetchall()
+        return [self._fact_from_row(r) for r in rows]
+
+    def prune_embeddings(self, model: str | None = None) -> int:
+        """Usuwa wektory faktów nieaktywnych i (gdy podano model) innych modeli."""
+        cursor = self._exec(
+            """DELETE FROM embeddings WHERE object_id IN (
+                 SELECT id FROM facts WHERE status NOT IN ('active', 'disputed'))
+               OR (? IS NOT NULL AND model != ?)""",
+            [model, model],
+        )
+        return cursor.rowcount
+
+    def delete_embeddings(self, object_id: str | None = None) -> int:
+        if object_id is None:
+            return self._exec("DELETE FROM embeddings").rowcount
+        return self._exec("DELETE FROM embeddings WHERE object_id = ?", [object_id]).rowcount
+
+    def embedding_stats(self) -> dict[str, int]:
+        rows = self._exec("SELECT model, COUNT(*) AS n FROM embeddings GROUP BY model").fetchall()
+        return {r["model"]: r["n"] for r in rows}
+
     def backup(self, target: str | Path) -> None:
         """Spójna kopia bazy w trakcie pracy (SQLite online backup API)."""
         Path(target).parent.mkdir(parents=True, exist_ok=True)

@@ -64,4 +64,6 @@ Każdy etap kończy się czymś używalnym. Etap 1 jest rozpisany na zadania; ko
 
 **Etap 6** ✅. `cortex hook` (start sesji z rozpoznaniem projektu po katalogu, trafny kontekst przy poleceniu, raz na sesję prośba o zapis ustaleń) dla Claude Code, Codex CLI i Gemini CLI; `cortex setup` (MCP, hooki, blok instrukcji w `CLAUDE.md`/`AGENTS.md`/`GEMINI.md`, `--remove`); `cortex import-notes` (notatki jako propozycje). Import historii rozmów z ekstrakcją modelem odłożony ([ADR 0005](adr/0005-hooks.md)).
 
-**Dalej:** deduplikacja semantyczna (sqlite-vec), import historii rozmów, próba na żywych klientach.
+**Deduplikacja semantyczna** ✅ (opcjonalny dodatek): lokalny wielojęzyczny model ONNX przez fastembed, wektory w SQLite, `cortex semantic index|status|off`, parafrazy wykrywane jako duplikaty i możliwe sprzeczności. Szczegóły: [ADR 0007](adr/0007-semantic-dedup.md).
+
+**Dalej:** import historii rozmów, próba na żywych klientach, wyszukiwanie hybrydowe (FTS + wektory).

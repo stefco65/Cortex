@@ -27,8 +27,8 @@
   {% endif %}
   {% if p.reason %}<p class="muted">Powód: {{ p.reason }}</p>{% endif %}
   {% if d.source %}<p class="muted">Źródło: {{ d.source.title or d.source.uri or d.source.kind }}</p>{% endif %}
-  {% for m in p.checks.get("duplicates", []) %}<p class="flash warn">Możliwy duplikat ({{ "%.0f"|format(m.similarity * 100) }}%): <a href="/fact/{{ m.fact_id }}">{{ m.content }}</a></p>{% endfor %}
-  {% for m in p.checks.get("conflicts", []) %}<p class="flash warn">Możliwy konflikt: <a href="/fact/{{ m.fact_id }}">{{ m.content }}</a></p>{% endfor %}
+  {% for m in p.checks.get("duplicates", []) %}<p class="flash warn">Możliwy duplikat ({{ "%.0f"|format(m.similarity * 100) }}%{% if m.semantic %}, znaczeniowo {{ "%.0f"|format(m.semantic * 100) }}%{% endif %}): <a href="/fact/{{ m.fact_id }}">{{ m.content }}</a></p>{% endfor %}
+  {% for m in p.checks.get("conflicts", []) %}<p class="flash warn">Możliwy konflikt{% if m.semantic %} (znaczeniowo {{ "%.0f"|format(m.semantic * 100) }}%){% endif %}: <a href="/fact/{{ m.fact_id }}">{{ m.content }}</a></p>{% endfor %}
   {% if p.decision_note %}<p class="muted">Notatka: {{ p.decision_note }}</p>{% endif %}
 
   {% if p.status == "pending" %}

@@ -184,6 +184,8 @@ class MemoryService:
                 self._bump(obj, status=Status.DELETED)
             self._put(obj)
             self.store.scrub_revisions(obj.id)
+            if isinstance(obj, Fact):
+                self.store.delete_embeddings(obj.id)  # wektor też niesie treść
             self._record(obj, ChangeType.DELETE, reason)
         return obj
 

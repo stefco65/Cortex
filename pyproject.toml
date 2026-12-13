@@ -1,6 +1,6 @@
 [project]
 name = "cortex"
-version = "0.7.0"
+version = "0.8.0"
 description = "Osobista, niezależna od providera pamięć dla AI udostępniana przez MCP"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -13,6 +13,13 @@ dependencies = [
     "uvicorn>=0.34",
 ]
 
+[project.optional-dependencies]
+# Deduplikacja semantyczna: lokalny model ONNX (bez PyTorcha), ok. 220 MB modelu na dysku.
+semantic = [
+    "fastembed>=0.7",
+    "numpy>=1.26",
+]
+
 [project.scripts]
 cortex = "cortex.cli:app"
 
@@ -21,6 +28,7 @@ dev = [
     "pytest>=8",
     "ruff>=0.8",
     "mypy>=1.13",
+    "numpy>=1.26",
 ]
 
 [build-system]
@@ -41,6 +49,10 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 strict = true
 packages = ["cortex"]
 mypy_path = "src"
+
+[[tool.mypy.overrides]]
+module = ["fastembed", "fastembed.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

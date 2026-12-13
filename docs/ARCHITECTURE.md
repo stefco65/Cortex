@@ -113,7 +113,7 @@ Wynik zawiera: zwięzłe fakty z `id`, ostrzeżenia o konfliktach, listę encji 
 
 ### 4.2. Zapis przez agenta (etap 3)
 
-Agent wywołuje `remember` / `update_fact` / `relate` → kontrole (sekrety, zakres, pochodzenie) → deduplikacja (dokładna + leksykalna, później semantyczna) → wykrywanie możliwej sprzeczności z faktami `active` → propozycja w tabeli `proposals` → kolejka akceptacji (`cortex review`, później panel) → zwykła operacja `MemoryService` z historią. Szczegóły: [ADR 0003](adr/0003-proposals.md). Reguły autonomii per integracja (etap 5).
+Agent wywołuje `remember` / `update_fact` / `relate` → kontrole (sekrety, zakres, pochodzenie) → deduplikacja (dokładna + leksykalna, opcjonalnie semantyczna, [ADR 0007](adr/0007-semantic-dedup.md)) → wykrywanie możliwej sprzeczności z faktami `active` → propozycja w tabeli `proposals` → kolejka akceptacji (`cortex review`, później panel) → zwykła operacja `MemoryService` z historią. Szczegóły: [ADR 0003](adr/0003-proposals.md). Reguły autonomii per integracja (etap 5).
 
 ## 5. Interfejs MCP (etap 2, wstępnie)
 

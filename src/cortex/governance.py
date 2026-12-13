@@ -15,6 +15,7 @@ wykonuje zwykłą operację :class:`~cortex.service.MemoryService`, z pełną hi
 
 from __future__ import annotations
 
+import logging
 import re
 import unicodedata
 from collections.abc import Sequence
@@ -42,10 +43,13 @@ from cortex.models import (
     now,
 )
 from cortex.reader import AccessError, MemoryReader
+from cortex.semantic import SemanticIndex
 from cortex.service import CortexError, MemoryService, NotFoundError
 
 if TYPE_CHECKING:
     from cortex.security import Principal
+
+log = logging.getLogger("cortex.governance")
 
 SIM_DUPLICATE = 0.88
 SIM_CONFLICT = 0.45
@@ -119,6 +123,7 @@ class Match:
     fact_id: str
     content: str
     similarity: float
+    semantic: float | None = None  # podobieństwo znaczeniowe, gdy działa dodatek semantyczny
 
 
 @dataclass
@@ -160,6 +165,26 @@ class GovernanceService:
         self.svc = svc
         self.store = svc.store
         self.reader = reader or MemoryReader(svc.store)
+        self._semantic: SemanticIndex | None = None
+        self._semantic_checked = False
+
+    @property
+    def semantic(self) -> SemanticIndex | None:
+        """Indeks semantyczny, jeśli użytkownik go zbudował (``cortex semantic index``)."""
+        if not self._semantic_checked:
+            self._semantic = SemanticIndex.open(self.store, self.svc.config)
+            self._semantic_checked = True
+        return self._semantic
+
+    def _semantic_scores(self, content: str) -> dict[str, float]:
+        index = self.semantic
+        if index is None:
+            return {}
+        try:
+            return {m.fact_id: m.score for m in index.nearest(content)}
+        except Exception as exc:  # zapis nie może zależeć od modelu
+            log.warning("Deduplikacja semantyczna pominięta: %s", exc)
+            return {}
 
     @property
     def actor(self) -> str:
@@ -186,22 +211,31 @@ class GovernanceService:
             found = self.store.get_fact(hit.object_id)
             if found is not None and found.status == Status.ACTIVE:
                 pool.setdefault(found.id, found)
+        semantic = self._semantic_scores(content)
+        for fact_id in semantic:
+            found = self.reader.get_fact(fact_id)
+            if found is not None and found.status == Status.ACTIVE:
+                pool.setdefault(found.id, found)
+        settings = self.semantic.settings if self.semantic else None
         norm = normalize(content)
         for fact in pool.values():
             if fact.id in ignore:
                 continue
             sim = similarity(content, fact.content)
-            match = Match(fact.id, fact.content, sim)
+            sem = semantic.get(fact.id)
+            match = Match(fact.id, fact.content, max(sim, sem or 0.0), sem)
             other = normalize(fact.content)
             if other == norm:
                 checks.exact_duplicate = match
                 continue
             same_subject = fact.subject_id == subject_id
-            if sim >= SIM_DUPLICATE and _numbers(norm) == _numbers(other):
+            sem_dup = sem is not None and settings is not None and sem >= settings.duplicate
+            sem_conflict = sem is not None and settings is not None and sem >= settings.conflict
+            if (sim >= SIM_DUPLICATE or sem_dup) and _numbers(norm) == _numbers(other):
                 checks.duplicates.append(match)
             elif (
                 same_subject
-                and sim >= SIM_CONFLICT
+                and (sim >= SIM_CONFLICT or sem_conflict)
                 and kind in CONFLICT_KINDS
                 and fact.kind == kind
             ):

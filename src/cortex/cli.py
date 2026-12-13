@@ -1046,6 +1046,90 @@ def conflict_resolve(
         _emit(c, lambda: typer.echo(f"Konflikt {c.id}: {c.status}."))
 
 
+# ---------------------------------------------------------------------- dodatek semantyczny
+
+semantic_app = typer.Typer(
+    help="Deduplikacja semantyczna: lokalny model embeddingów (opcjonalny dodatek).",
+    no_args_is_help=True,
+)
+app.add_typer(semantic_app, name="semantic")
+
+
+@semantic_app.command("status")
+def semantic_status() -> None:
+    """Czy dodatek jest zainstalowany, jaki model i ile faktów ma wektory."""
+    import importlib.util
+
+    from cortex.semantic import SemanticSettings
+
+    with _service() as svc:
+        settings = SemanticSettings.of(svc.config)
+        stats = svc.store.embedding_stats()
+        stale = len(svc.store.stale_embeddings(settings.model)) if stats else 0
+        installed = importlib.util.find_spec("fastembed") is not None
+        data = {
+            "installed": installed,
+            "model": settings.model,
+            "models_dir": str(settings.models_dir),
+            "enabled": bool(stats.get(settings.model)),
+            "vectors": stats,
+            "stale": stale,
+            "duplicate_threshold": settings.duplicate,
+            "conflict_threshold": settings.conflict,
+        }
+
+        def text() -> None:
+            typer.echo(f"Pakiet fastembed: {'jest' if installed else 'brak'}")
+            typer.echo(f"Model:            {settings.model}")
+            typer.echo(f"Katalog modeli:   {settings.models_dir}")
+            state_text = "włączona" if data["enabled"] else "wyłączona (cortex semantic index)"
+            typer.echo(f"Deduplikacja:     {state_text}")
+            for model, count in stats.items():
+                typer.echo(f"Wektory:          {count} ({model})")
+            if stale:
+                typer.echo(f"Do przeliczenia:  {stale} (przy następnym zapisie albo index)")
+            typer.echo(
+                f"Progi:            duplikat {settings.duplicate}, konflikt {settings.conflict}"
+            )
+
+        _emit(data, text)
+
+
+@semantic_app.command("index")
+def semantic_index(
+    rebuild: Annotated[bool, typer.Option("--rebuild", help="Przelicz wszystkie wektory.")] = False,
+) -> None:
+    """Włącza dodatek: pobiera model (raz) i liczy wektory wszystkich aktywnych faktów."""
+    from cortex.semantic import SemanticError, SemanticIndex, SemanticSettings
+
+    with _service() as svc:
+        settings = SemanticSettings.of(svc.config)
+        typer.echo(f"Model {settings.model} (pierwsze uruchomienie pobiera go z sieci)…", err=True)
+        try:
+            index = SemanticIndex.build(svc.store, svc.config, download=True)
+            if rebuild:
+                svc.store.delete_embeddings()
+            svc.store.prune_embeddings(settings.model)
+            count = index.sync()
+        except SemanticError as exc:
+            _fail(str(exc))
+        total = svc.store.embedding_stats().get(settings.model, 0)
+        _emit(
+            {"embedded": count, "vectors": total, "model": settings.model},
+            lambda: typer.echo(
+                f"Przeliczono {count} faktów; w indeksie {total}. Deduplikacja semantyczna działa."
+            ),
+        )
+
+
+@semantic_app.command("off")
+def semantic_off() -> None:
+    """Wyłącza dodatek: usuwa wszystkie wektory (model zostaje na dysku)."""
+    with _service() as svc:
+        removed = svc.store.delete_embeddings()
+        _emit({"removed": removed}, lambda: typer.echo(f"Usunięto {removed} wektorów."))
+
+
 # ---------------------------------------------------------------------- hooki i instalacja
 
 

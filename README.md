@@ -43,6 +43,16 @@ uv run cortex entity show "Sklep Demo"
 uv run cortex related Ja --depth 3
 ```
 
+## Deduplikacja semantyczna (opcjonalnie)
+
+```bash
+uv tool install --editable '.[semantic]'   # albo: uv sync --extra semantic
+cortex semantic index                      # pobiera model (~220 MB, raz) i liczy wektory faktów
+cortex semantic status
+```
+
+Lokalny, wielojęzyczny model wykrywa parafrazy („lubię ciemny motyw” ≈ „preferuję tryb nocny”) w propozycjach agentów, obok deduplikacji leksykalnej. Działa offline po pierwszym pobraniu; bez dodatku Cortex działa jak dotąd. Szczegóły: [ADR 0007](docs/adr/0007-semantic-dedup.md).
+
 ## Panel webowy
 
 ```bash
