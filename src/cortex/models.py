@@ -163,6 +163,8 @@ class Fact(_Model):
     created_at: datetime = Field(default_factory=now)
     updated_at: datetime = Field(default_factory=now)
     version: int = 1
+    # Klucz atrybutu „kategoria.atrybut” (np. body.height): ta sama cecha, inna wartość = zmiana.
+    key: str | None = None
 
 
 class Relation(_Model):

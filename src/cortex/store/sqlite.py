@@ -239,8 +239,9 @@ class SqliteStore:
     def put_fact(self, fact: Fact) -> None:
         with self.transaction():
             self._exec(
-                """INSERT INTO facts VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                """INSERT INTO facts VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT (id) DO UPDATE SET kind=excluded.kind, content=excluded.content,
+                  key=excluded.key,
                   subject_id=excluded.subject_id, scope=excluded.scope,
                   sensitivity=excluded.sensitivity, status=excluded.status,
                   provenance=excluded.provenance, source_id=excluded.source_id,
@@ -264,6 +265,7 @@ class SqliteStore:
                     _ts(fact.created_at),
                     _ts(fact.updated_at),
                     fact.version,
+                    fact.key,
                 ),
             )
             self._exec("DELETE FROM fact_entities WHERE fact_id = ?", (fact.id,))
@@ -641,6 +643,116 @@ class SqliteStore:
                  candidates = excluded.candidates, proposals = excluded.proposals,
                  imported_at = excluded.imported_at""",
             [key, fmt, title, content_hash, extractor, candidates, proposals],
+        )
+
+    # ------------------------------------------------------------------ fakty po kluczu
+
+    def facts_by_key(self, subject_id: str, key: str) -> list[Fact]:
+        rows = self._exec(
+            """SELECT * FROM facts WHERE subject_id = ? AND key = ?
+               AND status IN ('active', 'disputed') ORDER BY created_at""",
+            [subject_id, key],
+        ).fetchall()
+        return [self._fact_from_row(r) for r in rows]
+
+    def facts_created(self, since: str, actor_prefix: str | None = None) -> list[Fact]:
+        """Fakty utworzone od ``since`` (ISO), opcjonalnie przez aktorów z prefiksem."""
+        rows = self._exec(
+            """SELECT * FROM facts WHERE created_at >= ?
+               AND (? IS NULL OR created_by LIKE ? || '%')
+               ORDER BY created_at DESC LIMIT 500""",
+            [since, actor_prefix, actor_prefix],
+        ).fetchall()
+        return [self._fact_from_row(r) for r in rows]
+
+    # ------------------------------------------------------------------ przechwytywanie
+
+    def add_capture(self, row: dict[str, Any]) -> None:
+        columns = ", ".join(row)
+        self._exec(
+            f"INSERT INTO captures ({columns}) VALUES ({','.join('?' * len(row))})",
+            list(row.values()),
+        )
+
+    def claim_capture(self, now: str, stale_before: str) -> dict[str, Any] | None:
+        """Bierze najstarszy oczekujący wpis (albo porzucony przez inny proces) do pracy."""
+        with self.transaction():
+            row = self._exec(
+                """SELECT * FROM captures WHERE status = 'pending'
+                   OR (status = 'working' AND claimed_at < ?)
+                   ORDER BY received_at LIMIT 1""",
+                [stale_before],
+            ).fetchone()
+            if row is None:
+                return None
+            self._exec(
+                """UPDATE captures SET status = 'working', claimed_at = ?,
+                   attempts = attempts + 1 WHERE id = ?""",
+                [now, row["id"]],
+            )
+        return dict(row)
+
+    def finish_capture(
+        self,
+        capture_id: str,
+        status: str,
+        reason: str | None = None,
+        extractor: str | None = None,
+        result: dict[str, Any] | None = None,
+        keep_text: bool = False,
+    ) -> None:
+        self._exec(
+            """UPDATE captures SET status = ?, reason = ?, extractor = ?, result = ?,
+                 processed_at = datetime('now'),
+                 text = CASE WHEN ? THEN text ELSE NULL END
+               WHERE id = ?""",
+            [
+                status,
+                reason,
+                extractor,
+                json.dumps(result, ensure_ascii=False) if result is not None else None,
+                keep_text,
+                capture_id,
+            ],
+        )
+
+    def list_captures(
+        self, since: str | None = None, statuses: Sequence[str] = (), limit: int = 100
+    ) -> list[dict[str, Any]]:
+        status_sql, status_params = self._in("status", statuses)
+        rows = self._exec(
+            f"""SELECT * FROM captures WHERE {status_sql}
+                AND (? IS NULL OR received_at >= ?)
+                ORDER BY received_at DESC LIMIT ?""",
+            [*status_params, since, since, limit],
+        ).fetchall()
+        result = []
+        for r in rows:
+            item = dict(r)
+            item["result"] = json.loads(item["result"]) if item["result"] else {}
+            result.append(item)
+        return result
+
+    def prune_captures(self, before: str) -> int:
+        return self._exec(
+            "DELETE FROM captures WHERE status NOT IN ('pending', 'working') AND received_at < ?",
+            [before],
+        ).rowcount
+
+    # ------------------------------------------------------------------ ustawienia
+
+    def get_setting(self, key: str) -> Any:
+        row = self._exec("SELECT value FROM settings WHERE key = ?", [key]).fetchone()
+        return json.loads(row["value"]) if row else None
+
+    def set_setting(self, key: str, value: Any) -> None:
+        if value is None:
+            self._exec("DELETE FROM settings WHERE key = ?", [key])
+            return
+        self._exec(
+            """INSERT INTO settings (key, value) VALUES (?, ?)
+               ON CONFLICT (key) DO UPDATE SET value = excluded.value""",
+            [key, json.dumps(value, ensure_ascii=False)],
         )
 
     def backup(self, target: str | Path) -> None:

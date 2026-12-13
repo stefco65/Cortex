@@ -994,6 +994,40 @@ def conflict_action(ctx: Ctx) -> Response:
     return _redirect("/conflicts")
 
 
+# ---------------------------------------------------------------------- wiedza w locie
+
+
+def today_view(ctx: Ctx) -> Response:
+    """„Co zapamiętałem dziś”: fakty i propozycje z przechwytywania w locie (ADR 0009)."""
+    from cortex.capture import CAPTURE_ACTOR, CaptureSettings, summarize, today_start
+
+    ctx.require_owner()
+    since = today_start()
+    facts = ctx.store.facts_created(since, CAPTURE_ACTOR)
+    proposals = [
+        p
+        for p in ctx.store.list_proposals([ProposalStatus.PENDING], limit=500)
+        if p.created_by == CAPTURE_ACTOR
+    ]
+    captures = [c for c in ctx.store.list_captures(since, limit=500) if c["status"] != "skipped"]
+    for c in captures:
+        c.pop("text", None)
+    names = {f.subject_id: ctx.entity_name(f.subject_id) for f in facts}
+    for p in proposals:
+        sid = p.payload.get("subject_id")
+        if sid:
+            names[sid] = ctx.entity_name(sid)
+    return ctx.render(
+        "today.html",
+        facts=facts,
+        proposals=proposals,
+        captures=captures,
+        totals=summarize(ctx.store.list_captures(since, limit=5000)),
+        settings=CaptureSettings.load(ctx.store, ctx.settings.config),
+        names=names,
+    )
+
+
 # ---------------------------------------------------------------------- integracje i audyt
 
 
@@ -1113,6 +1147,7 @@ def create_app(
         Route("/proposals/{proposal_id}/accept", v(proposal_accept, True), methods=["POST"]),
         Route("/proposals/{proposal_id}/reject", v(proposal_reject, True), methods=["POST"]),
         Route("/conflicts", v(conflicts_view)),
+        Route("/today", v(today_view)),
         Route("/conflicts/{conflict_id}/{action}", v(conflict_action, True), methods=["POST"]),
         Route("/integrations", v(integrations_view)),
         Route("/integrations", v(integration_add, True), methods=["POST"]),

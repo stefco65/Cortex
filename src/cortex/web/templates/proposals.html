@@ -29,6 +29,7 @@
   {% if d.source %}<p class="muted">Źródło: {{ d.source.title or d.source.uri or d.source.kind }}</p>{% endif %}
   {% for m in p.checks.get("duplicates", []) %}<p class="flash warn">Możliwy duplikat ({{ "%.0f"|format(m.similarity * 100) }}%{% if m.semantic %}, znaczeniowo {{ "%.0f"|format(m.semantic * 100) }}%{% endif %}): <a href="/fact/{{ m.fact_id }}">{{ m.content }}</a></p>{% endfor %}
   {% for m in p.checks.get("conflicts", []) %}<p class="flash warn">Możliwy konflikt{% if m.semantic %} (znaczeniowo {{ "%.0f"|format(m.semantic * 100) }}%){% endif %}: <a href="/fact/{{ m.fact_id }}">{{ m.content }}</a></p>{% endfor %}
+  {% for m in p.checks.get("changes", []) %}<p class="flash warn">Ta sama cecha{% if d.key %} ({{ d.key }}){% endif %} ma inną wartość: <a href="/fact/{{ m.fact_id }}">{{ m.content }}</a></p>{% endfor %}
   {% for m in p.checks.get("similar", []) %}<p class="flash">Podobne, sprawdź (znaczeniowo {{ "%.0f"|format((m.semantic or m.similarity) * 100) }}%; to może być powtórzenie albo zaprzeczenie): <a href="/fact/{{ m.fact_id }}">{{ m.content }}</a></p>{% endfor %}
   {% if p.decision_note %}<p class="muted">Notatka: {{ p.decision_note }}</p>{% endif %}
 
@@ -36,9 +37,9 @@
   <div class="decide">
     <form method="post" action="/proposals/{{ p.id }}/accept" class="grid one">{{ csrf_field() }}<input type="hidden" name="next" value="/proposals">
       {% if d.content and p.kind != "archive_fact" %}<label>Treść (możesz poprawić przed akceptacją)<textarea name="content" rows="2">{{ d.content }}</textarea></label>{% endif %}
-      {% if p.kind == "new_fact" and (p.checks.get("duplicates") or p.checks.get("conflicts") or p.checks.get("similar")) %}
+      {% if p.kind == "new_fact" and (p.checks.get("duplicates") or p.checks.get("conflicts") or p.checks.get("similar") or p.checks.get("changes")) %}
       <label>Zamiast dodawać, zastąp fakt <select name="supersede"><option value="">— nie, dodaj nowy —</option>
-        {% for m in p.checks.get("duplicates", []) + p.checks.get("conflicts", []) + p.checks.get("similar", []) %}<option value="{{ m.fact_id }}">{{ m.content|truncate(80) }}</option>{% endfor %}</select></label>
+        {% for m in p.checks.get("changes", []) + p.checks.get("duplicates", []) + p.checks.get("conflicts", []) + p.checks.get("similar", []) %}<option value="{{ m.fact_id }}">{{ m.content|truncate(80) }}</option>{% endfor %}</select></label>
       {% endif %}
       <input name="note" placeholder="notatka (opcjonalnie)">
       <button>Akceptuj</button>

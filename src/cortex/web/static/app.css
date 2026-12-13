@@ -48,7 +48,7 @@ label.check { display: inline-flex; flex-direction: row; gap: 4px; margin-right:
 fieldset { border: 1px solid var(--line); border-radius: 6px; }
 button, .button { background: var(--accent); color: #fff; border: 0; border-radius: 6px; padding: 7px 14px; cursor: pointer; display: inline-block; }
 button.ghost, .button.ghost { background: transparent; color: var(--accent); border: 1px solid var(--line); }
-button.danger { background: var(--bad); } button.small { padding: 3px 9px; font-size: 13px; }
+button.danger { background: var(--bad); } button.small, .button.small { padding: 3px 9px; font-size: 13px; }
 button.link { background: none; color: var(--accent); padding: 0; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
 .actions form { display: flex; gap: 6px; align-items: center; }

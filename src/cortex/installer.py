@@ -84,6 +84,7 @@ class SetupOptions:
     integration: str | None = None
     prompt_context: bool = True
     nudge: bool = True
+    capture: bool = True  # hook prompt także wtedy, gdy kontekst przy poleceniu jest wyłączony
     budget: int = 1200
 
 
@@ -104,6 +105,8 @@ def _hook_command(opts: SetupOptions, event: Event, client: Client) -> str:
         parts += ["--integration", opts.integration]
     if event == Event.SESSION_START:
         parts += ["--budget", str(opts.budget)]
+    if event == Event.PROMPT and not opts.prompt_context:
+        parts += ["--no-context"]
     return shlex.join(parts)
 
 
@@ -120,7 +123,7 @@ def server_env(opts: SetupOptions, client: Client) -> dict[str, str]:
 
 def _events(opts: SetupOptions) -> list[Event]:
     events = [Event.SESSION_START]
-    if opts.prompt_context:
+    if opts.prompt_context or opts.capture:
         events.append(Event.PROMPT)
     if opts.nudge:
         events.append(Event.STOP)

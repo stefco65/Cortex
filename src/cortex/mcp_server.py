@@ -493,7 +493,60 @@ def build_server(
     def guide() -> str:
         return guide_text
 
+    if token_auth:
+        register_ingest_route(server, store_factory, cfg)
     return server
+
+
+def register_ingest_route(server: MCPServer, store_factory: StoreFactory, cfg: Config) -> None:
+    """``POST /ingest`` (ADR 0009): dowolny czat lub skrypt przekazuje wypowiedź użytkownika
+    do wyodrębniania wiedzy. Token integracji w nagłówku ``Authorization: Bearer``; integracja
+    musi mieć tryb zapisu. Odpowiedź wraca od razu, model pracuje w tle."""
+    from starlette.requests import Request
+    from starlette.responses import JSONResponse, Response
+
+    from cortex.capture import ingest, run_in_thread
+
+    def handle(token: str, body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        store = store_factory()
+        try:
+            integration = IntegrationService(store).authenticate(token)
+            if integration is None:
+                return 401, {"error": "Nieprawidłowy albo unieważniony token."}
+            principal = Principal.of(integration, "http-ingest")
+            if not principal.can_write:
+                audit(store, principal, "ingest", ok=False, detail="tryb tylko do odczytu")
+                return 403, {"error": "Integracja ma tryb tylko do odczytu."}
+            text = body.get("text")
+            if not isinstance(text, str) or not text.strip():
+                return 400, {"error": "Pole text jest wymagane."}
+            result = ingest(
+                store,
+                text,
+                client=integration.name,
+                session_id=str(body["session_id"]) if body.get("session_id") else None,
+                cwd=str(body["cwd"]) if body.get("cwd") else None,
+                config=cfg,
+            )
+            audit(store, principal, "ingest", [result.id])
+        finally:
+            store.close()
+        if result.status == "pending":
+            run_in_thread(lambda: (store_factory(), cfg))
+        return 202, {"id": result.id, "status": result.status, "reason": result.reason}
+
+    @server.custom_route("/ingest", methods=["POST"])  # type: ignore[untyped-decorator]
+    async def ingest_route(request: Request) -> Response:
+        header = request.headers.get("authorization", "")
+        token = header[7:].strip() if header.lower().startswith("bearer ") else ""
+        try:
+            body = await request.json()
+        except ValueError:
+            return JSONResponse({"error": "Oczekiwano JSON."}, status_code=400)
+        if not isinstance(body, dict):
+            return JSONResponse({"error": "Oczekiwano obiektu JSON."}, status_code=400)
+        status, data = await anyio.to_thread.run_sync(handle, token, body)
+        return JSONResponse(data, status_code=status)
 
 
 def sqlite_factory(db_path: str) -> StoreFactory:

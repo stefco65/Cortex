@@ -169,6 +169,18 @@ cortex integration add laptop --mode propose   # pokazuje token ctx_…
 cortex mcp --transport http --port 8765        # http://127.0.0.1:8765/mcp, nagłówek Authorization: Bearer ctx_…
 ```
 
+### Wiedza w locie z innych czatów
+
+Serwer HTTP przyjmuje też wypowiedzi do wyodrębniania wiedzy (ADR 0009). Integracja musi mieć tryb `propose` albo `write`; odpowiedź wraca od razu, model pracuje w tle.
+
+```bash
+curl -X POST http://127.0.0.1:8765/ingest -H "Authorization: Bearer ctx_…" \
+     -H "Content-Type: application/json" -d '{"text": "mam wzrost 195"}'
+# {"id": "cap_…", "status": "pending", "reason": "deklaracja w pierwszej osobie"}
+```
+
+Lokalnie to samo robi `cortex ingest "…"` (albo tekst na stdin). Hooki klientów przekazują polecenia same, gdy włączysz `cortex capture on`.
+
 ## 9. Sprawdzenie bez klienta
 
 ```bash

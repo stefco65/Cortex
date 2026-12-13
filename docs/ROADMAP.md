@@ -68,4 +68,6 @@ Każdy etap kończy się czymś używalnym. Etap 1 jest rozpisany na zadania; ko
 
 **Import historii rozmów** ✅: `cortex import-chats` dla eksportów ChatGPT i Claude.ai oraz sesji Claude Code, Codex i Gemini CLI (`--local`). Ekstraktor regułowy działa offline, opcjonalny ekstraktor Claude korzysta z Anthropic API. Wszystko trafia do kolejki propozycji. Szczegóły: [ADR 0008](adr/0008-chat-import.md).
 
+**Wiedza w locie** ✅: hook polecenia, `cortex ingest` i `POST /ingest` wrzucają wypowiedzi do kolejki; prefiltr bez modelu, ekstraktor (Claude Haiku 5.5, Ollama albo reguły) ze schematem kategoria/cecha/wartość/pewność, klucz cechy faktu i wykrywanie zmian wartości, automatyczny zapis bezpiecznych faktów, reszta do propozycji, widok „Dziś” w panelu. Szczegóły: [ADR 0009](adr/0009-live-capture.md).
+
 **Dalej:** próba na żywych klientach, wyszukiwanie hybrydowe (FTS + wektory).

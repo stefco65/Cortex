@@ -18,6 +18,7 @@
     <a href="/graph" {% if request.url.path.startswith("/graph") %}class="on"{% endif %}>Graf</a>
     <a href="/context" {% if request.url.path.startswith("/context") %}class="on"{% endif %}>Kontekst</a>
     {% if owner %}
+    <a href="/today" {% if request.url.path.startswith("/today") %}class="on"{% endif %}>Dziś</a>
     <a href="/proposals" {% if request.url.path.startswith("/proposals") %}class="on"{% endif %}>Propozycje{% if nav_pending %} <span class="count">{{ nav_pending }}</span>{% endif %}</a>
     <a href="/conflicts" {% if request.url.path.startswith("/conflicts") %}class="on"{% endif %}>Konflikty{% if nav_conflicts %} <span class="count warn">{{ nav_conflicts }}</span>{% endif %}</a>
     <a href="/integrations" {% if request.url.path.startswith("/integrations") %}class="on"{% endif %}>Integracje</a>

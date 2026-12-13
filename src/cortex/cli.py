@@ -1146,6 +1146,10 @@ def hook(
     ] = None,
     scope: ScopeOpt = None,
     budget: Annotated[int, typer.Option("--budget", "-b")] = 1200,
+    no_context: Annotated[
+        bool,
+        typer.Option("--no-context", help="Przy prompt: tylko przechwytywanie, bez kontekstu."),
+    ] = False,
 ) -> None:
     """Obsługa hooka klienta (JSON na stdin). Wywoływane przez Claude Code, Codex, Gemini."""
     from cortex import hooks
@@ -1173,6 +1177,14 @@ def hook(
                 )
             principal = principal.restrict(scope)
             reader = MemoryReader(store, principal.access)
+            if event == HookEvent.PROMPT:
+                try:
+                    db = state.db or os.environ.get("CORTEX_DB")
+                    hooks.capture_prompt(store, config, client, data, db)
+                except Exception as exc:  # noqa: BLE001 - przechwytywanie nie psuje kontekstu
+                    hooks.log_error(f"{client.value} capture: {type(exc).__name__}: {exc}")
+                if no_context:
+                    return
             handler = hooks.session_start if event == HookEvent.SESSION_START else hooks.prompt
             limit = budget if event == HookEvent.SESSION_START else min(budget, 600)
             text = handler(reader, principal, data, limit)
@@ -1199,6 +1211,10 @@ def setup(
     no_nudge: Annotated[
         bool, typer.Option("--no-nudge", help="Bez prośby o zapis ustaleń na koniec sesji.")
     ] = False,
+    no_capture: Annotated[
+        bool,
+        typer.Option("--no-capture", help="Bez hooka przechwytywania wiedzy w locie."),
+    ] = False,
     no_instructions: Annotated[
         bool, typer.Option("--no-instructions", help="Nie zmieniaj CLAUDE.md/AGENTS.md/GEMINI.md.")
     ] = False,
@@ -1221,6 +1237,7 @@ def setup(
         integration=integration,
         prompt_context=not no_prompt_context,
         nudge=not no_nudge,
+        capture=not no_capture,
     )
     if integration:
         with _service() as svc:
@@ -1253,6 +1270,11 @@ def setup(
                 typer.echo(f"  zmieniono: {path}" if report.changed else f"  {path}")
             for note in report.notes:
                 typer.echo(f"  {note}")
+        if not no_capture and not remove:
+            typer.echo(
+                "Wiedza w locie: hook prompt przekazuje polecenia do Cortex, gdy przechwytywanie "
+                "jest włączone (cortex capture on; stan: cortex capture status)."
+            )
 
     _emit([r.__dict__ for r in reports], text)
 
@@ -1427,3 +1449,244 @@ def _note_lines(text: str) -> list[str]:
         if len(line) >= 8:
             result.append(line)
     return list(dict.fromkeys(result))
+
+
+# ---------------------------------------------------------------------- wiedza w locie (ADR 0009)
+
+capture_app = typer.Typer(
+    help="Wyodrębnianie wiedzy w locie: każde polecenie analizowane w tle.",
+    no_args_is_help=True,
+)
+app.add_typer(capture_app, name="capture")
+
+
+def _outcome_line(item: dict[str, Any]) -> str:
+    labels = {
+        "saved": "zapisano",
+        "proposed": "do przeglądu",
+        "change": "zmiana do przeglądu",
+        "duplicate": "już znane",
+        "dropped": "pominięto",
+    }
+    line = f"  [{labels.get(item['status'], item['status'])}] {item['content']}"
+    if item.get("key"):
+        line += f"  ({item['key']})"
+    if item.get("note"):
+        line += f"  ({item['note']})"
+    if item.get("id"):
+        line += f"  {item['id']}"
+    return line
+
+
+@capture_app.command("on")
+def capture_on(
+    extractor: Annotated[
+        str | None,
+        typer.Option("--extractor", "-x", help="claude (Haiku, domyślnie), ollama albo rules."),
+    ] = None,
+    model: Annotated[str | None, typer.Option("--model", help="Model ekstraktora.")] = None,
+    ollama_url: Annotated[str | None, typer.Option("--ollama-url")] = None,
+    auto: Annotated[
+        bool | None,
+        typer.Option(
+            "--auto/--review", help="Bezpieczne fakty zapisuj same albo wszystko do review."
+        ),
+    ] = None,
+    min_confidence: Annotated[float | None, typer.Option("--min-confidence")] = None,
+    profile: Annotated[str | None, typer.Option("--profile", help="Encja profilu.")] = None,
+) -> None:
+    """Włącz przechwytywanie (hook prompt w Claude Code, Codex i Gemini oraz cortex ingest)."""
+    from cortex.capture import CaptureSettings
+
+    with _service() as svc:
+        settings = CaptureSettings.load(svc.store, svc.config)
+        settings.enabled = True
+        for name, value in (
+            ("extractor", extractor),
+            ("model", model),
+            ("ollama_url", ollama_url),
+            ("auto", auto),
+            ("min_confidence", min_confidence),
+            ("profile", profile),
+        ):
+            if value is not None:
+                setattr(settings, name, value)
+        if extractor is not None and model is None:
+            settings.model = None
+        settings.save(svc.store)
+        _emit(
+            asdict(settings),
+            lambda: typer.echo(
+                f"Przechwytywanie włączone: {settings.extractor}"
+                + (f" ({settings.model_name})" if settings.model_name else "")
+                + (
+                    ", bezpieczne fakty zapisywane automatycznie."
+                    if settings.auto
+                    else ", wszystko do przeglądu."
+                )
+                + "\nWymaga hooka prompt (cortex setup). "
+                + "Sprawdź: cortex ingest 'mam wzrost 195' --wait"
+            ),
+        )
+
+
+@capture_app.command("off")
+def capture_off() -> None:
+    """Wyłącz przechwytywanie (kolejka zostaje, można ją przetworzyć: cortex capture run)."""
+    from cortex.capture import CaptureSettings
+
+    with _service() as svc:
+        settings = CaptureSettings.load(svc.store, svc.config)
+        settings.enabled = False
+        settings.save(svc.store)
+        _emit(asdict(settings), lambda: typer.echo("Przechwytywanie wyłączone."))
+
+
+@capture_app.command("status")
+def capture_status() -> None:
+    """Ustawienia i dzisiejsze liczby: przechwycone, odfiltrowane, zapisane, do przeglądu."""
+    from cortex.capture import CaptureSettings, summarize, today_start
+
+    with _service() as svc:
+        settings = CaptureSettings.load(svc.store, svc.config)
+        totals = summarize(svc.store.list_captures(today_start(), limit=5000))
+        data = {"settings": asdict(settings), "today": totals}
+
+        def text() -> None:
+            state_ = "włączone" if settings.enabled else "wyłączone"
+            typer.echo(
+                f"Przechwytywanie: {state_}; ekstraktor {settings.extractor}"
+                + (f" ({settings.model_name})" if settings.model_name else "")
+                + f"; auto: {'tak' if settings.auto else 'nie'}"
+                + f" (rodzaje: {', '.join(settings.auto_kinds)}, "
+                + f"pewność ≥ {settings.min_confidence})."
+            )
+            typer.echo(
+                f"Dziś: przechwycono {totals['captured']}, odfiltrowano {totals['skipped']}, "
+                f"w kolejce {totals['pending']}, błędy {totals['errors']}; "
+                f"zapisano {totals.get('saved', 0)}, do przeglądu "
+                f"{totals.get('proposed', 0) + totals.get('change', 0)}, "
+                f"już znane {totals.get('duplicate', 0)}."
+            )
+
+        _emit(data, text)
+
+
+@capture_app.command("run")
+def capture_run(
+    limit: Annotated[int | None, typer.Option("--limit")] = None,
+    quiet: Annotated[bool, typer.Option("--quiet", "-q")] = False,
+    background: Annotated[bool, typer.Option("--background", hidden=True)] = False,
+) -> None:
+    """Przetwórz kolejkę (zwykle robi to worker uruchamiany w tle przez hook)."""
+    from cortex.capture import CaptureProcessor, WorkerLock
+
+    with WorkerLock() as owned:
+        if not owned and background:
+            return
+        try:
+            with _service() as svc:
+                reports = CaptureProcessor(svc.store, svc.config).run(limit)
+        except Exception as exc:
+            if background:
+                from cortex.hooks import log_error
+
+                log_error(f"capture run: {type(exc).__name__}: {exc}")
+                return
+            raise
+    if quiet:
+        return
+
+    def text() -> None:
+        if not reports:
+            typer.echo("Kolejka jest pusta.")
+        for report in reports:
+            typer.echo(
+                f"{report.id}: {report.status}" + (f" ({report.reason})" if report.reason else "")
+            )
+            for outcome in report.outcomes:
+                typer.echo(_outcome_line(asdict(outcome)))
+
+    _emit(reports, text)
+
+
+@capture_app.command("log")
+def capture_log(
+    limit: Annotated[int, typer.Option("--limit", "-n")] = 20,
+    all_: Annotated[bool, typer.Option("--all", help="Także odfiltrowane.")] = False,
+) -> None:
+    """Ostatnie przechwycenia i ich wyniki (bez treści wypowiedzi)."""
+    with _service() as svc:
+        rows = svc.store.list_captures(limit=limit * (1 if all_ else 5))
+        if not all_:
+            rows = [r for r in rows if r["status"] != "skipped"][:limit]
+        for row in rows:
+            row.pop("text", None)
+
+        def text() -> None:
+            for row in rows:
+                typer.echo(
+                    f"{row['received_at'][:19]} {row['client']} {row['status']}"
+                    + (f" ({row['reason']})" if row.get("reason") else "")
+                )
+                for item in (row.get("result") or {}).get("items", []):
+                    typer.echo(_outcome_line(item))
+
+        _emit(rows, text)
+
+
+@app.command()
+def ingest(
+    text: Annotated[
+        str | None, typer.Argument(help="Tekst; bez argumentu czytany ze stdin.")
+    ] = None,
+    source: Annotated[str, typer.Option("--source", help="Skąd tekst (nazwa klienta).")] = "cli",
+    cwd: Annotated[str | None, typer.Option("--cwd", help="Katalog roboczy (projekt).")] = None,
+    session_id: Annotated[str | None, typer.Option("--session")] = None,
+    wait: Annotated[
+        bool, typer.Option("--wait", "-w", help="Przetwórz od razu i pokaż wynik.")
+    ] = False,
+    no_filter: Annotated[
+        bool, typer.Option("--no-filter", help="Pomiń prefiltr (zawsze pytaj ekstraktor).")
+    ] = False,
+) -> None:
+    """Przekaż wypowiedź do wyodrębniania wiedzy (np. z innego czatu albo skryptu)."""
+    from cortex.capture import CaptureProcessor, spawn_worker
+    from cortex.capture import ingest as do_ingest
+
+    body = text if text is not None else (sys.stdin.read() if not sys.stdin.isatty() else "")
+    if not body.strip():
+        _fail("Podaj tekst albo przekaż go na stdin.")
+    with _service() as svc:
+        result = do_ingest(
+            svc.store,
+            body,
+            client=source,
+            session_id=session_id,
+            cwd=cwd,
+            config=svc.config,
+            use_filter=not no_filter,
+        )
+        data: dict[str, Any] = asdict(result)
+        if result.status == "pending" and wait:
+            reports = CaptureProcessor(svc.store, svc.config).run()
+            mine = [r for r in reports if r.id == result.id]
+            if mine:
+                data["status"] = mine[0].status
+                data["reason"] = mine[0].reason or data["reason"]
+                data["outcomes"] = [asdict(o) for o in mine[0].outcomes]
+        elif result.status == "pending":
+            spawn_worker(state.db or os.environ.get("CORTEX_DB"))
+
+    def text_out() -> None:
+        if data["status"] == "skipped":
+            typer.echo(f"Odfiltrowano ({data['reason']}): nic do zapamiętania.")
+            return
+        if data["status"] == "pending":
+            typer.echo(f"W kolejce ({data['reason']}); przetwarzanie w tle.")
+            return
+        typer.echo(f"{data['status']}" + (f" ({data['reason']})" if data.get("reason") else ""))
+        for item in data.get("outcomes", []):
+            typer.echo(_outcome_line(item))
+
+    _emit(data, text_out)

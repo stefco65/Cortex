@@ -115,6 +115,41 @@ def detect_secret(text: str) -> bool:
     return any(p.search(text) for p in _SECRET_PATTERNS)
 
 
+def redact_secrets(text: str, marker: str = "[SEKRET]") -> tuple[str, int]:
+    """Zastępuje wszystko, co wygląda na sekret, znacznikiem. Zwraca tekst i liczbę zamian."""
+    count = 0
+    for pattern in _SECRET_PATTERNS:
+        text, n = pattern.subn(marker, text)
+        count += n
+    return text, count
+
+
+_KEY_PART = re.compile(r"[^a-z0-9_]+")
+
+
+def normalize_key(key: str | None) -> str | None:
+    """Klucz atrybutu w postaci ``kategoria.atrybut`` (małe litery ASCII, podkreślenia)."""
+    if not key:
+        return None
+    parts = []
+    for part in key.split(".")[:2]:
+        clean = _KEY_PART.sub("_", normalize(part).replace(" ", "_")).strip("_")
+        if clean:
+            parts.append(clean[:40])
+    return ".".join(parts) or None
+
+
+def same_value(value: str, content: str) -> bool:
+    """Czy treść faktu wyraża tę samą wartość (liczby albo rdzenie słów wartości)."""
+    nv, nc = normalize(value), normalize(content)
+    if not nv:
+        return False
+    numbers = _numbers(nv)
+    if numbers:
+        return numbers <= _numbers(nc)
+    return _stems(nv) <= _stems(nc)
+
+
 # ---------------------------------------------------------------------- wyniki
 
 
@@ -133,6 +168,8 @@ class FactChecks:
     conflicts: list[Match] = field(default_factory=list)
     # Podobne znaczeniowo, ale bez pewności, czy to parafraza, czy zaprzeczenie: do sprawdzenia.
     similar: list[Match] = field(default_factory=list)
+    # Ten sam klucz atrybutu (np. body.height), inna wartość: zmiana do zastąpienia.
+    changes: list[Match] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
         data: dict[str, Any] = {
@@ -141,6 +178,8 @@ class FactChecks:
         }
         if self.similar:
             data["similar"] = [m.__dict__ for m in self.similar]
+        if self.changes:
+            data["changes"] = [m.__dict__ for m in self.changes]
         return data
 
 
@@ -204,10 +243,28 @@ class GovernanceService:
         content: str,
         kind: FactKind,
         ignore: Sequence[str] = (),
+        key: str | None = None,
+        value: str | None = None,
     ) -> FactChecks:
-        """Szuka duplikatów i możliwych konfliktów wśród aktywnych faktów."""
+        """Szuka duplikatów i możliwych konfliktów wśród aktywnych faktów.
+
+        Z kluczem atrybutu (``key``) fakt o tej samej encji i kluczu z tą samą wartością jest
+        duplikatem, a z inną wartością zmianą (``changes``), niezależnie od podobieństwa słów."""
         checks = FactChecks()
         pool: dict[str, Fact] = {}
+        keyed: set[str] = set()
+        if subject_id and key:
+            for fact in self.store.facts_by_key(subject_id, key):
+                if fact.id in ignore:
+                    continue
+                keyed.add(fact.id)
+                match = Match(fact.id, fact.content, similarity(content, fact.content))
+                if normalize(fact.content) == normalize(content) or (
+                    value and same_value(value, fact.content)
+                ):
+                    checks.exact_duplicate = match
+                else:
+                    checks.changes.append(match)
         if subject_id:
             for fact in self.store.list_facts(subject_id, limit=500):
                 pool[fact.id] = fact
@@ -225,7 +282,7 @@ class GovernanceService:
         settings = self.semantic.settings if self.semantic else None
         norm = normalize(content)
         for fact in pool.values():
-            if fact.id in ignore:
+            if fact.id in ignore or fact.id in keyed:
                 continue
             sim = similarity(content, fact.content)
             sem = semantic.get(fact.id)
@@ -327,14 +384,23 @@ class GovernanceService:
         reason: str | None = None,
         new_subject_type: str | None = None,
         new_subject_summary: str | None = None,
+        key: str | None = None,
+        value: str | None = None,
+        sensitivity: Sensitivity | None = None,
+        meta: dict[str, Any] | None = None,
     ) -> ProposalResult:
         content = self._check_content(content)
         provenance = self._check_provenance(provenance)
+        key = normalize_key(key)
         payload: dict[str, Any] = {
             "content": content,
             "kind": kind.value,
             "provenance": provenance.value,
         }
+        if key:
+            payload["key"] = key
+        if meta:
+            payload["meta"] = meta
         entity: Entity | None
         try:
             entity = self.reader.resolve_entity(subject)
@@ -361,8 +427,10 @@ class GovernanceService:
         self._check_scope(target_scope)
         if entity and entity.sensitivity == Sensitivity.RESTRICTED:
             payload["sensitivity"] = entity.sensitivity.value
+        elif sensitivity is not None and sensitivity != Sensitivity.NORMAL:
+            payload["sensitivity"] = sensitivity.value
 
-        checks = self.check_fact(entity.id if entity else None, content, kind)
+        checks = self.check_fact(entity.id if entity else None, content, kind, key=key, value=value)
         if checks.exact_duplicate:
             dup = checks.exact_duplicate
             return ProposalResult(
@@ -370,10 +438,10 @@ class GovernanceService:
                 f"Ten fakt już jest w pamięci ({dup.fact_id}); nic nie zapisano.",
                 duplicate_of=dup.fact_id,
             )
-        key = {"subject_id": payload["subject_id"], "content": content}
+        same = {"subject_id": payload["subject_id"], "content": content}
         if entity is None:
-            key["new_subject"] = payload["new_subject"]
-        existing = self._pending_same(ProposalKind.NEW_FACT, key)
+            same["new_subject"] = payload["new_subject"]
+        existing = self._pending_same(ProposalKind.NEW_FACT, same)
         if existing:
             return ProposalResult(
                 "already_proposed",
@@ -425,7 +493,9 @@ class GovernanceService:
                 return ProposalResult(
                     "duplicate", "Nowa treść jest taka sama jak obecna.", duplicate_of=fact.id
                 )
-            checks = self.check_fact(fact.subject_id, payload["content"], fact.kind, [fact.id])
+            checks = self.check_fact(
+                fact.subject_id, payload["content"], fact.kind, [fact.id], key=fact.key
+            )
             if checks.exact_duplicate:
                 dup = checks.exact_duplicate
                 return ProposalResult(
@@ -553,6 +623,7 @@ class GovernanceService:
                 and Provenance(p["provenance"]) in AUTO_PROVENANCE
                 and not proposal.checks.get("duplicates")
                 and not proposal.checks.get("conflicts")
+                and not proposal.checks.get("changes")
             )
         else:
             safe = proposal.kind == ProposalKind.NEW_RELATION
@@ -647,6 +718,7 @@ class GovernanceService:
                     provenance=Provenance(p["provenance"]),
                     source_id=source_id,
                     reason=why,
+                    key=p.get("key"),
                 )
                 result_id = fact.id
             elif proposal.kind == ProposalKind.SUPERSEDE_FACT:

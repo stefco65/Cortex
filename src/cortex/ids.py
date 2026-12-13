@@ -18,6 +18,7 @@ PREFIXES = {
     "conflict": "cfl",
     "integration": "int",
     "audit": "aud",
+    "capture": "cap",
 }
 
 

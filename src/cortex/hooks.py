@@ -252,6 +252,30 @@ def prompt(
     return pack.text
 
 
+def capture_prompt(
+    store: Any, config: Any, client: Client, data: dict[str, Any], db_path: str | None
+) -> str | None:
+    """Wrzuca polecenie użytkownika do kolejki wyodrębniania wiedzy (ADR 0009), jeśli
+    przechwytywanie jest włączone, i budzi worker w tle. Nie czeka na model."""
+    from cortex.capture import CaptureSettings, ingest, spawn_worker
+
+    settings = CaptureSettings.load(store, config)
+    text = str(data.get("prompt") or "")
+    if not settings.enabled or not text.strip():
+        return None
+    result = ingest(
+        store,
+        text,
+        client=client.value,
+        session_id=data.get("session_id"),
+        cwd=data.get("cwd"),
+        settings=settings,
+    )
+    if result.status == "pending":
+        spawn_worker(db_path)
+    return result.status
+
+
 def should_nudge(data: dict[str, Any]) -> bool:
     if data.get("stop_hook_active"):
         return False

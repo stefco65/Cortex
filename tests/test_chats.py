@@ -285,12 +285,27 @@ def test_rules_extractor() -> None:
     assert by_kind[FactKind.RULE].content.startswith("Zawsze uruchamiaj ruff")
 
 
+FACT_DEFAULTS: dict[str, Any] = {
+    "category": "other",
+    "attribute": "",
+    "value": "",
+    "single_value": False,
+    "durability": "permanent",
+    "confidence": 0.9,
+    "sensitive": False,
+    "secret": False,
+}
+
+
 class FakeClient:
-    def __init__(self, facts: list[dict[str, str]], stop: str = "end_turn") -> None:
-        self.facts = facts
+    """Udaje klienta Anthropic: ``beta.messages.parse`` i ``messages.parse``."""
+
+    def __init__(self, facts: list[dict[str, Any]], stop: str = "end_turn") -> None:
+        self.facts = [{**FACT_DEFAULTS, **f} for f in facts]
         self.stop = stop
         self.calls: list[dict[str, Any]] = []
         self.beta = SimpleNamespace(messages=SimpleNamespace(parse=self.parse))
+        self.messages = SimpleNamespace(parse=self.parse)
 
     def parse(self, **kwargs: Any) -> Any:
         self.calls.append(kwargs)

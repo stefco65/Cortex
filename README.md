@@ -27,6 +27,7 @@ Pełny brief produktowy: [docs/BRIEF.md](docs/BRIEF.md).
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Serwer zdalny: integracje i tokeny, Docker + Caddy, audyt, kopie |
 | [docs/adr/0004-security.md](docs/adr/0004-security.md) | Decyzje etapu 5: tokeny, tryby zapisu, audyt |
 | [docs/adr/0005-hooks.md](docs/adr/0005-hooks.md) | Decyzje etapu 6: hooki, `cortex setup`, import notatek |
+| [docs/adr/0009-live-capture.md](docs/adr/0009-live-capture.md) | Wyodrębnianie wiedzy w locie: kolejka, prefiltr, ekstraktor, decyzje |
 
 ## Stack
 
@@ -63,6 +64,20 @@ cortex import-chats --local -x claude --since 2026-10-01                # wymaga
 ```
 
 Obsługiwane: eksporty ChatGPT i Claude.ai, sesje Claude Code, Codex i Gemini CLI. Wybrane fakty trafiają do kolejki propozycji (`cortex review`, panel), a treść rozmów nie jest przechowywana. Szczegóły: [ADR 0008](docs/adr/0008-chat-import.md).
+
+## Wiedza w locie
+
+Każde Twoje polecenie w Claude Code, Codex i Gemini CLI może być analizowane w tle: „mam wzrost 195” trafia do profilu jako fakt `body.height`, a późniejsze „mam 190 cm” staje się propozycją zmiany.
+
+```bash
+uv tool install --editable '.[llm]'      # ekstraktor Claude (Haiku 5.5)
+cortex setup                             # hook polecenia w klientach
+cortex capture on                        # albo: -x ollama (model lokalny), -x rules (offline)
+cortex ingest "mam wzrost 195" --wait    # próba bez klienta
+cortex capture status                    # dzisiejsze liczby; panel: zakładka „Dziś”
+```
+
+Hook nie czeka na model: tekst (bez sekretów) idzie do kolejki, tani prefiltr odrzuca zwykłe polecenia, a ekstraktor zwraca fakty z kategorią, wartością i pewnością. Bezpieczne fakty o Tobie zapisują się same; zasady, decyzje, zmiany wartości, nowe encje i sekrety (tylko jako referencja) czekają na akceptację. Inne czaty: `POST /ingest` na serwerze HTTP. Szczegóły: [ADR 0009](docs/adr/0009-live-capture.md).
 
 ## Panel webowy
 

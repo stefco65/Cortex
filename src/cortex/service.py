@@ -316,6 +316,7 @@ class MemoryService:
         valid_from: datetime | None = None,
         status: Status = Status.ACTIVE,
         reason: str | None = None,
+        key: str | None = None,
     ) -> Fact:
         """Nowy fakt. Domyślnie dziedziczy zakres i wrażliwość encji głównej."""
         content = content.strip()
@@ -337,6 +338,7 @@ class MemoryService:
             valid_from=valid_from,
             status=status,
             created_by=self.actor,
+            key=key or None,
         )
         with self.store.transaction():
             self.store.put_fact(fact)
@@ -410,6 +412,7 @@ class MemoryService:
                 source_id=source_id,
                 valid_from=moment,
                 supersedes_id=old.id,
+                key=old.key,
                 created_by=self.actor,
                 created_at=moment,
                 updated_at=moment,

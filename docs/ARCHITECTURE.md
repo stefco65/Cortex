@@ -56,7 +56,7 @@ graph TD
 Pola: `id`, `type`, `name`, `aliases[]`, `summary`, `scope`, `sensitivity`, `status`, `attributes` (JSON, np. dla zasobów `secret_ref`, `allowed_operations`), `created_at`, `updated_at`, `version`.
 
 **Fakt** (`fct_…`): atomowa, samodzielnie zrozumiała informacja o jednej lub kilku encjach.
-Pola: `id`, `kind`, `content` (zdanie w języku naturalnym), `subject_id` (encja główna), `about_ids[]` (dodatkowe encje), `scope`, `sensitivity`, `status`, `provenance`, `source_id`, `created_by`, `valid_from`, `valid_to`, `supersedes_id`, `created_at`, `updated_at`, `version`.
+Pola: `id`, `kind`, `content` (zdanie w języku naturalnym), `subject_id` (encja główna), `about_ids[]` (dodatkowe encje), `scope`, `sensitivity`, `status`, `provenance`, `source_id`, `created_by`, `valid_from`, `valid_to`, `supersedes_id`, `created_at`, `updated_at`, `version`, opcjonalnie `key` (klucz cechy `kategoria.cecha`, np. `body.height`, ADR 0009).
 
 `kind` **[D-2]**: `attribute` (cecha), `preference`, `decision` (z uzasadnieniem), `rule` (ograniczenie/zakaz), `experience` (rozwiązany problem, procedura), `state` (aktualny stan prac), `note`.
 
