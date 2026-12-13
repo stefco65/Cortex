@@ -4,7 +4,7 @@ Każdy etap kończy się czymś używalnym. Etap 1 jest rozpisany na zadania; ko
 
 | Etap | Cel | Wynik |
 |---|---|---|
-| **1. Fundament** | Model danych, magazyn, historia, CLI | Pamięć da się wypełnić i przeszukać z terminala |
+| **1. Fundament** ✅ | Model danych, magazyn, historia, CLI | Pamięć da się wypełnić i przeszukać z terminala |
 | 2. MCP tylko do odczytu | `get_context` z budżetem tokenów, `search_memory`, `get_entity` | Claude, Codex i Gemini czytają pamięć lokalnie przez stdio |
 | 3. Zapis przez propozycje | `remember`, `update_fact`, kolejka akceptacji, deduplikacja, konflikty, embeddingi | Agenci rozwijają pamięć pod kontrolą użytkownika |
 | 4. Panel | Propozycje, konflikty, podgląd kontekstu, potem eksplorator grafu | Kontrola pamięci bez terminala |
@@ -25,24 +25,26 @@ Każdy etap kończy się czymś używalnym. Etap 1 jest rozpisany na zadania; ko
 
 ### Zadania
 
-| # | Zadanie | Szczegóły | Zależy od |
-|---|---|---|---|
-| 1.1 | Akceptacja decyzji D-0…D-7 | Przegląd ARCHITECTURE §8, poprawki w dokumentach | – |
-| 1.2 | Szkielet projektu | `uv`, `pyproject.toml`, `src/cortex`, ruff, mypy, pytest, pre-commit | 1.1 (D-0) |
-| 1.3 | CI | GitHub Actions: lint, typy, testy na Python 3.12 i 3.13 | 1.2 |
-| 1.4 | Modele domenowe | Pydantic: `Entity`, `Fact`, `Relation`, `Source`, `Revision`, enumy (`Scope`, `Status`, `Provenance`, `Sensitivity`, `FactKind`, typy encji i relacji); generator ULID z prefiksem | 1.2 |
-| 1.5 | Schemat i migracje SQLite | Pliki `migrations/0001_init.sql`, runner migracji, WAL, klucze obce, indeksy; FTS5 z tokenizerem `unicode61 remove_diacritics 2` | 1.4 |
-| 1.6 | Warstwa repozytorium | Interfejs `MemoryStore` (protokół) + implementacja `SqliteStore`; transakcje; aktualizacja FTS w tej samej transakcji | 1.5 |
-| 1.7 | Historia wersji | Każdy zapis tworzy `Revision` ze snapshotem; operacje `update`, `correct`, `supersede`, `archive`, `restore`, `delete` (tombstone + czyszczenie FTS) | 1.6 |
-| 1.8 | Usługi rdzenia | `EntityService`, `FactService`, `RelationService`, `SourceService`: walidacja, rozpoznawanie encji po nazwie/aliasie, blokada duplikatów nazw w zakresie | 1.7 |
-| 1.9 | Wyszukiwanie | FTS z rankingiem bm25, filtry `scope[]`, `type`, `kind`, `status`; dopasowanie po aliasach; `get_related(id, types, depth≤3)` przez rekurencyjne CTE | 1.6 |
-| 1.10 | CLI | `cortex init`, `entity add/show/list/edit`, `fact add/show/supersede/correct/archive/delete`, `relate`, `source add`, `search`, `history <id>`; wyjście tekstowe i `--json` | 1.8, 1.9 |
-| 1.11 | Eksport / import | JSONL (jeden obiekt na linię, z rewizjami), wersja formatu w nagłówku; test „eksport → import → identyczny stan” | 1.7 |
-| 1.12 | Konfiguracja | Ścieżka bazy (`CORTEX_DB`, domyślnie `~/.cortex/cortex.db`), plik `config.toml` ze słownikami typów | 1.2 |
-| 1.13 | Dane startowe | Skrypt/seed z przykładowym profilem, 2 projektami, zasobem i decyzją (fikcyjne), używany w testach i demo | 1.10 |
-| 1.14 | Dokumentacja etapu | Aktualizacja README (użycie CLI), opis formatu JSONL, ADR dla decyzji podjętych w trakcie | 1.10, 1.11 |
+| # | Zadanie | Szczegóły | Zależy od | Stan |
+|---|---|---|---|---|
+| 1.1 | Akceptacja decyzji D-0…D-7 | Przegląd ARCHITECTURE §8, poprawki w dokumentach | – | ✅ |
+| 1.2 | Szkielet projektu | `uv`, `pyproject.toml`, `src/cortex`, ruff, mypy, pytest, pre-commit | 1.1 (D-0) | ✅ |
+| 1.3 | CI | GitHub Actions: lint, typy, testy na Python 3.12 i 3.13 | 1.2 | ⏳ wymaga uruchomienia CI na GitHubie |
+| 1.4 | Modele domenowe | Pydantic: `Entity`, `Fact`, `Relation`, `Source`, `Revision`, enumy (`Scope`, `Status`, `Provenance`, `Sensitivity`, `FactKind`, typy encji i relacji); generator ULID z prefiksem | 1.2 | ✅ |
+| 1.5 | Schemat i migracje SQLite | Pliki `migrations/0001_init.sql`, runner migracji, WAL, klucze obce, indeksy; FTS5 z tokenizerem `unicode61 remove_diacritics 2` | 1.4 | ✅ |
+| 1.6 | Warstwa repozytorium | Interfejs `MemoryStore` (protokół) + implementacja `SqliteStore`; transakcje; aktualizacja FTS w tej samej transakcji | 1.5 | ✅ |
+| 1.7 | Historia wersji | Każdy zapis tworzy `Revision` ze snapshotem; operacje `update`, `correct`, `supersede`, `archive`, `restore`, `delete` (tombstone + czyszczenie FTS) | 1.6 | ✅ |
+| 1.8 | Usługi rdzenia | `EntityService`, `FactService`, `RelationService`, `SourceService`: walidacja, rozpoznawanie encji po nazwie/aliasie, blokada duplikatów nazw w zakresie | 1.7 | ✅ |
+| 1.9 | Wyszukiwanie | FTS z rankingiem bm25, filtry `scope[]`, `type`, `kind`, `status`; dopasowanie po aliasach; `get_related(id, types, depth≤3)` przez rekurencyjne CTE | 1.6 | ✅ |
+| 1.10 | CLI | `cortex init`, `entity add/show/list/edit`, `fact add/show/supersede/correct/archive/delete`, `relate`, `source add`, `search`, `history <id>`; wyjście tekstowe i `--json` | 1.8, 1.9 | ✅ |
+| 1.11 | Eksport / import | JSONL (jeden obiekt na linię, z rewizjami), wersja formatu w nagłówku; test „eksport → import → identyczny stan” | 1.7 | ✅ |
+| 1.12 | Konfiguracja | Ścieżka bazy (`CORTEX_DB`, domyślnie `~/.cortex/cortex.db`), plik `config.toml` ze słownikami typów | 1.2 | ✅ |
+| 1.13 | Dane startowe | Skrypt/seed z przykładowym profilem, 2 projektami, zasobem i decyzją (fikcyjne), używany w testach i demo | 1.10 | ✅ |
+| 1.14 | Dokumentacja etapu | Aktualizacja README (użycie CLI), opis formatu JSONL, ADR dla decyzji podjętych w trakcie | 1.10, 1.11 | ✅ |
 
-**Proponowana kolejność:** 1.1 → 1.2 → 1.3 + 1.4 → 1.5 → 1.6 → 1.7 + 1.9 → 1.8 → 1.10 + 1.11 + 1.12 → 1.13 → 1.14.
+**Realizacja:** wszystkie zadania w PR „Etap 1: fundament”. Odstępstwa od planu: pre-commit pominięty (wystarczy CI), kolumna `name_norm` i częściowy indeks unikalności nazw w zakresie dodane do schematu.
+
+**Kolejność:** 1.1 → 1.2 → 1.3 + 1.4 → 1.5 → 1.6 → 1.7 + 1.9 → 1.8 → 1.10 + 1.11 + 1.12 → 1.13 → 1.14.
 
 ### Ryzyka etapu 1
 

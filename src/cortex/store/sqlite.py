@@ -1,0 +1,533 @@
+"""Implementacja magazynu na SQLite (WAL, FTS5, rekurencyjne CTE)."""
+
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from datetime import datetime
+from importlib import resources
+from pathlib import Path
+from typing import Any
+
+from cortex.models import Entity, Fact, ObjectType, Relation, Revision, Source, Status
+from cortex.store.base import RelatedItem, SearchFilters, SearchHit, Snapshot
+
+MAX_DEPTH = 3
+_TOKEN = re.compile(r"\w+", re.UNICODE)
+
+
+def normalize(text: str) -> str:
+    """Postać do porównań nazw: bez wielkości liter i zbędnych spacji."""
+    return " ".join(text.casefold().split())
+
+
+def _ts(value: datetime | None) -> str | None:
+    return value.isoformat() if value is not None else None
+
+
+class SqliteStore:
+    """Magazyn pamięci w jednym pliku SQLite. ``":memory:"`` działa w testach."""
+
+    def __init__(self, path: str | Path) -> None:
+        self.path = str(path)
+        if self.path != ":memory:":
+            Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        self._conn = sqlite3.connect(self.path, isolation_level=None)
+        self._conn.row_factory = sqlite3.Row
+        self._conn.execute("PRAGMA foreign_keys = ON")
+        if self.path != ":memory:":
+            self._conn.execute("PRAGMA journal_mode = WAL")
+            self._conn.execute("PRAGMA synchronous = NORMAL")
+        self._depth = 0
+        self.migrate()
+
+    # ------------------------------------------------------------------ infrastruktura
+
+    def close(self) -> None:
+        self._conn.close()
+
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        """Transakcja; zagnieżdżone wywołania należą do zewnętrznej."""
+        if self._depth == 0:
+            self._conn.execute("BEGIN IMMEDIATE")
+        self._depth += 1
+        try:
+            yield
+        except BaseException:
+            self._depth -= 1
+            if self._depth == 0:
+                self._conn.execute("ROLLBACK")
+            raise
+        self._depth -= 1
+        if self._depth == 0:
+            self._conn.execute("COMMIT")
+
+    def migrate(self) -> list[str]:
+        """Uruchamia brakujące migracje z ``cortex/store/migrations``. Zwraca zastosowane."""
+        self._conn.execute(
+            "CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT)"
+        )
+        done = {r[0] for r in self._conn.execute("SELECT name FROM schema_migrations")}
+        folder = resources.files("cortex.store") / "migrations"
+        applied = []
+        for item in sorted(folder.iterdir(), key=lambda f: f.name):
+            if not item.name.endswith(".sql") or item.name in done:
+                continue
+            script = item.read_text(encoding="utf-8")
+            self._conn.executescript(
+                "BEGIN;\n" + script + "\nINSERT INTO schema_migrations VALUES "
+                f"('{item.name}', datetime('now'));\nCOMMIT;"
+            )
+            applied.append(item.name)
+        return applied
+
+    def _exec(self, sql: str, params: Sequence[Any] | dict[str, Any] = ()) -> sqlite3.Cursor:
+        return self._conn.execute(sql, params)
+
+    @staticmethod
+    def _scope_clause(scopes: Sequence[str] | None, column: str = "scope") -> tuple[str, list[str]]:
+        if not scopes:
+            return "1", []
+        parts, params = [], []
+        for scope in scopes:
+            if scope.endswith(":*"):
+                parts.append(f"{column} LIKE ?")
+                params.append(scope[:-1] + "%")
+            else:
+                parts.append(f"{column} = ?")
+                params.append(scope)
+        return "(" + " OR ".join(parts) + ")", params
+
+    @staticmethod
+    def _in(column: str, values: Sequence[str]) -> tuple[str, list[str]]:
+        if not values:
+            return "1", []
+        return f"{column} IN ({','.join('?' * len(values))})", [str(v) for v in values]
+
+    # ------------------------------------------------------------------ źródła
+
+    def put_source(self, source: Source) -> None:
+        self._exec(
+            "INSERT OR REPLACE INTO sources VALUES (?,?,?,?,?,?,?,?)",
+            (
+                source.id,
+                source.kind,
+                source.uri,
+                source.title,
+                source.excerpt,
+                source.content_hash,
+                _ts(source.captured_at),
+                source.captured_by,
+            ),
+        )
+
+    def get_source(self, source_id: str) -> Source | None:
+        row = self._exec("SELECT * FROM sources WHERE id = ?", (source_id,)).fetchone()
+        return Source(**dict(row)) if row else None
+
+    # ------------------------------------------------------------------ encje
+
+    def put_entity(self, entity: Entity) -> None:
+        with self.transaction():
+            self._exec(
+                """INSERT INTO entities VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT (id) DO UPDATE SET type=excluded.type, name=excluded.name,
+                  name_norm=excluded.name_norm, summary=excluded.summary, scope=excluded.scope,
+                  sensitivity=excluded.sensitivity, status=excluded.status,
+                  attributes=excluded.attributes, updated_at=excluded.updated_at,
+                  version=excluded.version""",
+                (
+                    entity.id,
+                    entity.type,
+                    entity.name,
+                    normalize(entity.name),
+                    entity.summary,
+                    entity.scope,
+                    entity.sensitivity,
+                    entity.status,
+                    json.dumps(entity.attributes, ensure_ascii=False, sort_keys=True),
+                    entity.created_by,
+                    _ts(entity.created_at),
+                    _ts(entity.updated_at),
+                    entity.version,
+                ),
+            )
+            self._exec("DELETE FROM entity_aliases WHERE entity_id = ?", (entity.id,))
+            for alias in entity.aliases:
+                self._exec(
+                    "INSERT OR IGNORE INTO entity_aliases VALUES (?,?,?)",
+                    (entity.id, alias, normalize(alias)),
+                )
+            self._index(
+                entity.id,
+                ObjectType.ENTITY,
+                entity.type,
+                entity.scope,
+                entity.status,
+                entity.name,
+                " ".join([*entity.aliases, entity.summary or ""]),
+            )
+
+    def _entity_from_row(self, row: sqlite3.Row) -> Entity:
+        data = dict(row)
+        data.pop("name_norm")
+        data["attributes"] = json.loads(data["attributes"])
+        data["aliases"] = [
+            r[0]
+            for r in self._exec(
+                "SELECT alias FROM entity_aliases WHERE entity_id = ? ORDER BY rowid",
+                (data["id"],),
+            )
+        ]
+        return Entity(**data)
+
+    def get_entity(self, entity_id: str) -> Entity | None:
+        row = self._exec("SELECT * FROM entities WHERE id = ?", (entity_id,)).fetchone()
+        return self._entity_from_row(row) if row else None
+
+    def find_entities(self, name: str, scopes: Sequence[str] | None = None) -> list[Entity]:
+        """Encje (nieusunięte) o dokładnie tej nazwie albo aliasie."""
+        norm = normalize(name)
+        scope_sql, scope_params = self._scope_clause(scopes, "e.scope")
+        rows = self._exec(
+            f"""SELECT DISTINCT e.* FROM entities e
+                LEFT JOIN entity_aliases a ON a.entity_id = e.id
+                WHERE (e.name_norm = ? OR a.alias_norm = ?) AND e.status != 'deleted'
+                  AND {scope_sql}
+                ORDER BY e.id""",
+            [norm, norm, *scope_params],
+        ).fetchall()
+        return [self._entity_from_row(r) for r in rows]
+
+    def list_entities(
+        self,
+        entity_type: str | None = None,
+        scopes: Sequence[str] | None = None,
+        statuses: Sequence[Status] = (Status.ACTIVE,),
+        limit: int = 100,
+    ) -> list[Entity]:
+        scope_sql, scope_params = self._scope_clause(scopes)
+        status_sql, status_params = self._in("status", statuses)
+        type_sql, type_params = self._in("type", [entity_type] if entity_type else [])
+        rows = self._exec(
+            f"""SELECT * FROM entities WHERE {scope_sql} AND {status_sql} AND {type_sql}
+                ORDER BY name_norm LIMIT ?""",
+            [*scope_params, *status_params, *type_params, limit],
+        ).fetchall()
+        return [self._entity_from_row(r) for r in rows]
+
+    # ------------------------------------------------------------------ fakty
+
+    def put_fact(self, fact: Fact) -> None:
+        with self.transaction():
+            self._exec(
+                """INSERT INTO facts VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT (id) DO UPDATE SET kind=excluded.kind, content=excluded.content,
+                  subject_id=excluded.subject_id, scope=excluded.scope,
+                  sensitivity=excluded.sensitivity, status=excluded.status,
+                  provenance=excluded.provenance, source_id=excluded.source_id,
+                  valid_from=excluded.valid_from, valid_to=excluded.valid_to,
+                  supersedes_id=excluded.supersedes_id, updated_at=excluded.updated_at,
+                  version=excluded.version""",
+                (
+                    fact.id,
+                    fact.kind,
+                    fact.content,
+                    fact.subject_id,
+                    fact.scope,
+                    fact.sensitivity,
+                    fact.status,
+                    fact.provenance,
+                    fact.source_id,
+                    fact.created_by,
+                    _ts(fact.valid_from),
+                    _ts(fact.valid_to),
+                    fact.supersedes_id,
+                    _ts(fact.created_at),
+                    _ts(fact.updated_at),
+                    fact.version,
+                ),
+            )
+            self._exec("DELETE FROM fact_entities WHERE fact_id = ?", (fact.id,))
+            for position, entity_id in enumerate(fact.about_ids):
+                self._exec(
+                    "INSERT OR IGNORE INTO fact_entities VALUES (?,?,?)",
+                    (fact.id, entity_id, position),
+                )
+            self._index(
+                fact.id, ObjectType.FACT, fact.kind, fact.scope, fact.status, "", fact.content
+            )
+
+    def _fact_from_row(self, row: sqlite3.Row) -> Fact:
+        data = dict(row)
+        data["about_ids"] = [
+            r[0]
+            for r in self._exec(
+                "SELECT entity_id FROM fact_entities WHERE fact_id = ? ORDER BY position",
+                (data["id"],),
+            )
+        ]
+        return Fact(**data)
+
+    def get_fact(self, fact_id: str) -> Fact | None:
+        row = self._exec("SELECT * FROM facts WHERE id = ?", (fact_id,)).fetchone()
+        return self._fact_from_row(row) if row else None
+
+    def list_facts(
+        self,
+        entity_id: str | None = None,
+        scopes: Sequence[str] | None = None,
+        statuses: Sequence[Status] = (Status.ACTIVE,),
+        limit: int = 100,
+    ) -> list[Fact]:
+        scope_sql, scope_params = self._scope_clause(scopes)
+        status_sql, status_params = self._in("status", statuses)
+        entity_sql, entity_params = "1", []
+        if entity_id:
+            entity_sql = (
+                "(subject_id = ? OR id IN (SELECT fact_id FROM fact_entities WHERE entity_id = ?))"
+            )
+            entity_params = [entity_id, entity_id]
+        rows = self._exec(
+            f"""SELECT * FROM facts WHERE {scope_sql} AND {status_sql} AND {entity_sql}
+                ORDER BY id LIMIT ?""",
+            [*scope_params, *status_params, *entity_params, limit],
+        ).fetchall()
+        return [self._fact_from_row(r) for r in rows]
+
+    # ------------------------------------------------------------------ relacje
+
+    def put_relation(self, relation: Relation) -> None:
+        self._exec(
+            """INSERT INTO relations VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT (id) DO UPDATE SET type=excluded.type, scope=excluded.scope,
+              status=excluded.status, provenance=excluded.provenance,
+              source_ref_id=excluded.source_ref_id, valid_from=excluded.valid_from,
+              valid_to=excluded.valid_to, updated_at=excluded.updated_at,
+              version=excluded.version""",
+            (
+                relation.id,
+                relation.source_id,
+                relation.target_id,
+                relation.type,
+                relation.scope,
+                relation.status,
+                relation.provenance,
+                relation.source_ref_id,
+                _ts(relation.valid_from),
+                _ts(relation.valid_to),
+                relation.created_by,
+                _ts(relation.created_at),
+                _ts(relation.updated_at),
+                relation.version,
+            ),
+        )
+
+    def get_relation(self, relation_id: str) -> Relation | None:
+        row = self._exec("SELECT * FROM relations WHERE id = ?", (relation_id,)).fetchone()
+        return Relation(**dict(row)) if row else None
+
+    def list_relations(
+        self, entity_id: str, statuses: Sequence[Status] = (Status.ACTIVE,)
+    ) -> list[Relation]:
+        status_sql, status_params = self._in("status", statuses)
+        rows = self._exec(
+            f"""SELECT * FROM relations WHERE (source_id = ? OR target_id = ?) AND {status_sql}
+                ORDER BY id""",
+            [entity_id, entity_id, *status_params],
+        ).fetchall()
+        return [Relation(**dict(r)) for r in rows]
+
+    # ------------------------------------------------------------------ historia
+
+    def add_revision(self, revision: Revision) -> None:
+        self._exec(
+            "INSERT INTO revisions VALUES (?,?,?,?,?,?,?,?,?)",
+            (
+                revision.id,
+                revision.object_id,
+                revision.object_type,
+                revision.version,
+                revision.change,
+                json.dumps(revision.snapshot, ensure_ascii=False, sort_keys=True)
+                if revision.snapshot is not None
+                else None,
+                revision.actor,
+                revision.reason,
+                _ts(revision.at),
+            ),
+        )
+
+    def list_revisions(self, object_id: str) -> list[Revision]:
+        rows = self._exec(
+            "SELECT * FROM revisions WHERE object_id = ? ORDER BY version", (object_id,)
+        ).fetchall()
+        return [self._revision_from_row(r) for r in rows]
+
+    @staticmethod
+    def _revision_from_row(row: sqlite3.Row) -> Revision:
+        data = dict(row)
+        data["snapshot"] = json.loads(data["snapshot"]) if data["snapshot"] else None
+        return Revision(**data)
+
+    def scrub_revisions(self, object_id: str) -> None:
+        """Usuwa treść ze wszystkich rewizji obiektu (twarde usunięcie, D-5)."""
+        self._exec("UPDATE revisions SET snapshot = NULL WHERE object_id = ?", (object_id,))
+
+    # ------------------------------------------------------------------ wyszukiwanie
+
+    def _index(
+        self,
+        object_id: str,
+        object_type: ObjectType,
+        subtype: str,
+        scope: str,
+        status: Status,
+        title: str,
+        body: str,
+    ) -> None:
+        self._exec("DELETE FROM search_fts WHERE object_id = ?", (object_id,))
+        if status == Status.DELETED:
+            return
+        self._exec(
+            "INSERT INTO search_fts VALUES (?,?,?,?,?,?,?)",
+            (object_id, object_type, subtype, scope, status, title, body),
+        )
+
+    @staticmethod
+    def _fts_query(query: str, operator: str) -> str:
+        tokens = _TOKEN.findall(query)
+        return f" {operator} ".join(f'"{t}"*' for t in tokens)
+
+    def search(self, query: str, filters: SearchFilters | None = None) -> list[SearchHit]:
+        """Wyszukiwanie bm25: najpierw wszystkie słowa (AND), a gdy brak wyników, dowolne (OR)."""
+        f = filters or SearchFilters()
+        if not _TOKEN.search(query):
+            return []
+        scope_sql, scope_params = self._scope_clause(f.scopes)
+        status_sql, status_params = self._in("status", f.statuses)
+        type_sql, type_params = self._in("object_type", f.object_types or [])
+        sub_sql, sub_params = self._in("subtype", f.subtypes or [])
+        sql = f"""SELECT object_id, object_type, subtype, scope, status, title,
+                    snippet(search_fts, -1, '[', ']', '…', 12) AS snip,
+                    bm25(search_fts, 0, 0, 0, 0, 0, 3.0, 1.0) AS score
+                  FROM search_fts
+                  WHERE search_fts MATCH ? AND {scope_sql} AND {status_sql}
+                    AND {type_sql} AND {sub_sql}
+                  ORDER BY score LIMIT ?"""
+        for operator in ("AND", "OR"):
+            rows = self._exec(
+                sql,
+                [
+                    self._fts_query(query, operator),
+                    *scope_params,
+                    *status_params,
+                    *type_params,
+                    *sub_params,
+                    f.limit,
+                ],
+            ).fetchall()
+            if rows:
+                return [
+                    SearchHit(
+                        object_id=r["object_id"],
+                        object_type=ObjectType(r["object_type"]),
+                        subtype=r["subtype"],
+                        scope=r["scope"],
+                        status=Status(r["status"]),
+                        title=r["title"],
+                        snippet=r["snip"],
+                        score=-float(r["score"]),
+                    )
+                    for r in rows
+                ]
+        return []
+
+    def related(
+        self,
+        entity_id: str,
+        relation_types: Sequence[str] | None = None,
+        depth: int = 1,
+    ) -> list[RelatedItem]:
+        """Encje osiągalne aktywnymi relacjami (w obu kierunkach) do ``depth`` skoków."""
+        depth = max(1, min(depth, MAX_DEPTH))
+        types = list(relation_types or [])
+        params: dict[str, Any] = {"start": entity_id, "depth": depth}
+        params.update({f"t{i}": t for i, t in enumerate(types)})
+        type_sql = f"type IN ({','.join(f':t{i}' for i in range(len(types)))})" if types else "1"
+        rows = self._exec(
+            f"""WITH RECURSIVE
+                edges(rel_id, a, b, type, direction) AS (
+                    SELECT id, source_id, target_id, type, 'out' FROM relations
+                      WHERE status = 'active' AND {type_sql}
+                    UNION ALL
+                    SELECT id, target_id, source_id, type, 'in' FROM relations
+                      WHERE status = 'active' AND {type_sql}
+                ),
+                walk(entity_id, parent_id, depth, rel_id, type, direction, path) AS (
+                    SELECT b, a, 1, rel_id, type, direction, ',' || :start || ',' || b || ','
+                      FROM edges WHERE a = :start
+                    UNION ALL
+                    SELECT e.b, e.a, w.depth + 1, e.rel_id, e.type, e.direction,
+                           w.path || e.b || ','
+                      FROM walk w JOIN edges e ON e.a = w.entity_id
+                      WHERE w.depth < :depth AND instr(w.path, ',' || e.b || ',') = 0
+                )
+                SELECT entity_id, parent_id, MIN(depth) AS depth, rel_id, type, direction
+                FROM walk WHERE entity_id != :start
+                GROUP BY entity_id ORDER BY depth, entity_id""",
+            params,
+        ).fetchall()
+        return [
+            RelatedItem(
+                entity_id=r["entity_id"],
+                parent_id=r["parent_id"],
+                depth=r["depth"],
+                via_relation_id=r["rel_id"],
+                relation_type=r["type"],
+                direction=r["direction"],
+            )
+            for r in rows
+        ]
+
+    # ------------------------------------------------------------------ eksport / import
+
+    def is_empty(self) -> bool:
+        for table in ("sources", "entities", "facts", "relations", "revisions"):
+            if self._exec(f"SELECT 1 FROM {table} LIMIT 1").fetchone():
+                return False
+        return True
+
+    def dump(self) -> Snapshot:
+        return Snapshot(
+            sources=[Source(**dict(r)) for r in self._exec("SELECT * FROM sources ORDER BY id")],
+            entities=[
+                self._entity_from_row(r) for r in self._exec("SELECT * FROM entities ORDER BY id")
+            ],
+            facts=[self._fact_from_row(r) for r in self._exec("SELECT * FROM facts ORDER BY id")],
+            relations=[
+                Relation(**dict(r)) for r in self._exec("SELECT * FROM relations ORDER BY id")
+            ],
+            revisions=[
+                self._revision_from_row(r)
+                for r in self._exec("SELECT * FROM revisions ORDER BY object_id, version")
+            ],
+        )
+
+    def load(self, snapshot: Snapshot) -> None:
+        with self.transaction():
+            self._exec("PRAGMA defer_foreign_keys = ON")
+            for source in snapshot.sources:
+                self.put_source(source)
+            for entity in snapshot.entities:
+                self.put_entity(entity)
+            for fact in snapshot.facts:
+                self.put_fact(fact)
+            for relation in snapshot.relations:
+                self.put_relation(relation)
+            for revision in snapshot.revisions:
+                self.add_revision(revision)
