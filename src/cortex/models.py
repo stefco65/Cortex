@@ -92,6 +92,27 @@ class ObjectType(StrEnum):
     SOURCE = "source"
 
 
+class ProposalKind(StrEnum):
+    NEW_FACT = "new_fact"
+    SUPERSEDE_FACT = "supersede_fact"
+    CORRECT_FACT = "correct_fact"
+    ARCHIVE_FACT = "archive_fact"
+    NEW_RELATION = "new_relation"
+
+
+class ProposalStatus(StrEnum):
+    PENDING = "pending"
+    ACCEPTED = "accepted"
+    REJECTED = "rejected"
+    DUPLICATE = "duplicate"
+
+
+class ConflictStatus(StrEnum):
+    OPEN = "open"
+    RESOLVED = "resolved"
+    DISMISSED = "dismissed"
+
+
 class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
@@ -183,3 +204,42 @@ class Revision(_Model):
 
 
 Versioned = Entity | Fact | Relation
+
+
+class Proposal(_Model):
+    """Zmiana zgłoszona przez agenta, czekająca na decyzję użytkownika (etap 3).
+
+    ``payload`` zawiera argumenty operacji (np. treść, encję, rodzaj faktu),
+    ``checks`` wynik automatycznych kontroli: duplikaty i możliwe konflikty.
+    """
+
+    id: str
+    kind: ProposalKind
+    status: ProposalStatus = ProposalStatus.PENDING
+    payload: dict[str, Any]
+    target_id: str | None = None
+    reason: str | None = None
+    source_id: str | None = None
+    scope: Scope = "global"
+    checks: dict[str, Any] = Field(default_factory=dict)
+    created_by: str
+    created_at: datetime = Field(default_factory=now)
+    decided_by: str | None = None
+    decided_at: datetime | None = None
+    decision_note: str | None = None
+    result_id: str | None = None
+
+
+class Conflict(_Model):
+    """Zgłoszona sprzeczność między faktami, do rozstrzygnięcia przez użytkownika."""
+
+    id: str
+    fact_ids: list[str] = Field(min_length=1)
+    reason: str
+    status: ConflictStatus = ConflictStatus.OPEN
+    created_by: str
+    created_at: datetime = Field(default_factory=now)
+    resolved_by: str | None = None
+    resolved_at: datetime | None = None
+    resolution: str | None = None
+    kept_id: str | None = None

@@ -8,7 +8,9 @@ import pytest
 
 from cortex.config import Config
 from cortex.demo import load_demo
+from cortex.governance import GovernanceService
 from cortex.jsonl import export_jsonl, import_jsonl
+from cortex.models import FactKind
 from cortex.service import MemoryService
 from cortex.store.sqlite import SqliteStore
 
@@ -22,6 +24,9 @@ def _export(store: SqliteStore) -> list[str]:
 def test_roundtrip_is_identical(svc: MemoryService) -> None:
     load_demo(svc)
     svc.delete(svc.add_fact("Ja", "Do usunięcia.").id)
+    gov = GovernanceService(svc)
+    gov.propose_fact("Ja", "Lubi herbatę.", kind=FactKind.PREFERENCE)
+    gov.report_conflict([svc.list_facts("Ja")[0].id], "test")
     original = _export(svc.store)  # type: ignore[arg-type]
 
     buf = io.StringIO()
@@ -31,6 +36,8 @@ def test_roundtrip_is_identical(svc: MemoryService) -> None:
     count = import_jsonl(target, buf)
     assert count == len(original)
     assert _export(target) == original
+    assert any('"kind": "proposal"' in line for line in original)
+    assert any('"kind": "conflict"' in line for line in original)
 
     # Zaimportowana baza działa: wyszukiwanie i graf.
     copy = MemoryService(target, Config(db_path=Path(":memory:")))

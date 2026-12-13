@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from cortex.context import ContextBuilder, Detail, Section, _query_terms, build_context
+from cortex.context import ContextBuilder, Detail, Section, build_context, query_terms
 from cortex.demo import load_demo
 from cortex.models import FactKind, Provenance, Status
 from cortex.reader import MemoryReader
@@ -23,8 +23,8 @@ def test_estimate_tokens_is_conservative() -> None:
     assert estimate_tokens("fct_01M9RBDWJK2ENYSD7RRN7ZFGFP") >= 14
 
 
-def test_query_terms_drop_stopwords_and_stem() -> None:
-    assert _query_terms("Dodaj płatności do sklepu w Pythonie") == "dodaj płatno sklep pytho"
+def testquery_terms_drop_stopwords_and_stem() -> None:
+    assert query_terms("Dodaj płatności do sklepu w Pythonie") == "dodaj płatno sklep pytho"
 
 
 def test_orientation_without_task(svc: MemoryService, store: SqliteStore) -> None:

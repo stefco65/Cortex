@@ -8,7 +8,7 @@ from typing import IO, Any
 
 from pydantic import BaseModel
 
-from cortex.models import Entity, Fact, Relation, Revision, Source, now
+from cortex.models import Conflict, Entity, Fact, Proposal, Relation, Revision, Source, now
 from cortex.store.base import MemoryStore, Snapshot
 
 FORMAT = "cortex-jsonl"
@@ -20,6 +20,8 @@ _KINDS: dict[str, type[BaseModel]] = {
     "fact": Fact,
     "relation": Relation,
     "revision": Revision,
+    "proposal": Proposal,
+    "conflict": Conflict,
 }
 
 
@@ -30,6 +32,8 @@ def _lines(snapshot: Snapshot) -> Iterator[dict[str, Any]]:
         ("fact", snapshot.facts),
         ("relation", snapshot.relations),
         ("revision", snapshot.revisions),
+        ("proposal", snapshot.proposals),
+        ("conflict", snapshot.conflicts),
     )
     for kind, items in groups:
         for item in items:
@@ -68,6 +72,8 @@ def import_jsonl(store: MemoryStore, source: IO[str]) -> int:
         "fact": snapshot.facts,
         "relation": snapshot.relations,
         "revision": snapshot.revisions,
+        "proposal": snapshot.proposals,
+        "conflict": snapshot.conflicts,
     }
     count = 0
     for number, raw in enumerate(source, start=2):

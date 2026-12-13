@@ -113,7 +113,7 @@ Wynik zawiera: zwięzłe fakty z `id`, ostrzeżenia o konfliktach, listę encji 
 
 ### 4.2. Zapis przez agenta (etap 3)
 
-Agent wywołuje `remember` → kandydat jako `proposed` → deduplikacja (dokładna + semantyczna) → wykrywanie konfliktu z faktami `active` → kolejka akceptacji (CLI/panel) → `active`. Reguły autonomii per integracja (etap 5).
+Agent wywołuje `remember` / `update_fact` / `relate` → kontrole (sekrety, zakres, pochodzenie) → deduplikacja (dokładna + leksykalna, później semantyczna) → wykrywanie możliwej sprzeczności z faktami `active` → propozycja w tabeli `proposals` → kolejka akceptacji (`cortex review`, później panel) → zwykła operacja `MemoryService` z historią. Szczegóły: [ADR 0003](adr/0003-proposals.md). Reguły autonomii per integracja (etap 5).
 
 ## 5. Interfejs MCP (etap 2, wstępnie)
 
@@ -127,6 +127,7 @@ Mały zestaw narzędzi, żeby nie zjadać kontekstu klienta:
 | `get_related(id, relation_types?, depth?)` | 2 | Sąsiedzi w grafie do 3 skoków. |
 | `remember(content, about?, source?, scope?)` | 3 | Propozycja nowego faktu. |
 | `update_fact(id, change, reason)` | 3 | Propozycja zmiany/zastąpienia. |
+| `relate(source, type, target)` | 3 | Propozycja relacji. |
 | `report_conflict(ids, reason)` | 3 | Zgłoszenie sprzeczności. |
 
 Dodatkowo zasób/prompt MCP z instrukcją „jak korzystać z Cortex” dla klientów, które to wspierają.

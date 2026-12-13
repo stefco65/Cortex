@@ -8,6 +8,7 @@ from typer.testing import CliRunner
 
 from cortex import __version__
 from cortex.cli import app
+from cortex.models import FactKind
 
 runner = CliRunner()
 
@@ -98,3 +99,35 @@ def test_context_preview(db: Path) -> None:
     data = json.loads(run("--json", "context", "-s", "project:zadaniownik"))
     assert data["scopes"] == ["project:zadaniownik"]
     assert "Sklep Demo" not in data["text"]
+
+
+def test_review_queue_and_conflicts(db: Path) -> None:
+    from cortex.config import Config
+    from cortex.governance import GovernanceService
+    from cortex.service import MemoryService
+    from cortex.store.sqlite import SqliteStore
+
+    run("demo")
+    store = SqliteStore(db)
+    agent = GovernanceService(MemoryService(store, Config(db_path=db), actor="agent:codex"))
+    first = agent.propose_fact("Zadaniownik", "Zadaniownik używa FastAPI.", kind=FactKind.ATTRIBUTE)
+    agent.propose_fact("Zadaniownik", "Zadaniownik ma testy w pytest.")
+    agent.propose_fact("Ja", "Lubi pracować nocą.", kind=FactKind.PREFERENCE)
+    store.close()
+
+    listing = run("proposal", "list")
+    assert "Zadaniownik używa FastAPI." in listing and "agent:codex" in listing
+
+    out = run("review", input="a\no\nduplikat\nq\n")
+    assert "Rozpatrzono 2 z 3" in out
+    assert "FastAPI" in run("search", "fastapi")
+    assert "Brak wyników" in run("search", "pytest")
+    assert "Lubi pracować nocą" in run("proposal", "list")
+    shown = json.loads(run("--json", "proposal", "show", str(first.proposal_id)))
+    assert shown["status"] == "accepted"
+
+    fact_id = json.loads(run("--json", "search", "fastapi"))[0]["object_id"]
+    reported = json.loads(run("--json", "conflict", "report", fact_id, "-r", "Django?"))
+    assert "Django?" in run("conflict", "list")
+    run("conflict", "resolve", reported["id"], "--dismiss")
+    assert "Brak konfliktów" in run("conflict", "list")

@@ -21,6 +21,8 @@ Eksport to plik tekstowy UTF-8, jeden obiekt JSON na linię. Format jest niezale
 | `fact` | `Fact` (z `about_ids`) | 3 |
 | `relation` | `Relation` | 4 |
 | `revision` | `Revision` (pełna historia, `snapshot` = stan po zmianie) | 5 |
+| `proposal` | `Proposal` (propozycje agentów z decyzjami, od etapu 3) | 6 |
+| `conflict` | `Conflict` (zgłoszone sprzeczności, od etapu 3) | 7 |
 
 Pola odpowiadają modelom w `src/cortex/models.py` i opisowi w [ARCHITECTURE.md §3](ARCHITECTURE.md). Daty są w ISO 8601 z ofsetem. Obiekty usunięte występują jako tombstone (bez treści), a ich rewizje mają `snapshot: null`.
 
