@@ -13,10 +13,12 @@ from pathlib import Path
 from typing import Any
 
 from cortex.models import (
+    AuditEntry,
     Conflict,
     ConflictStatus,
     Entity,
     Fact,
+    Integration,
     ObjectType,
     Proposal,
     ProposalStatus,
@@ -479,6 +481,95 @@ class SqliteStore:
             [*params, limit],
         ).fetchall()
         return [self._conflict_from_row(r) for r in rows]
+
+    # ------------------------------------------------------------------ integracje i audyt
+
+    def put_integration(self, integration: Integration) -> None:
+        self._exec(
+            "INSERT OR REPLACE INTO integrations VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (
+                integration.id,
+                integration.name,
+                integration.mode,
+                None if integration.scopes is None else json.dumps(integration.scopes),
+                json.dumps([str(k) for k in integration.auto_kinds]),
+                integration.token_hash,
+                integration.token_hint,
+                _ts(integration.created_at),
+                _ts(integration.last_used_at),
+                _ts(integration.revoked_at),
+            ),
+        )
+
+    @staticmethod
+    def _integration_from_row(row: sqlite3.Row) -> Integration:
+        data = dict(row)
+        data["scopes"] = json.loads(data["scopes"]) if data["scopes"] else None
+        data["auto_kinds"] = json.loads(data["auto_kinds"])
+        return Integration(**data)
+
+    def get_integration(self, name: str) -> Integration | None:
+        row = self._exec("SELECT * FROM integrations WHERE name = ?", (name,)).fetchone()
+        return self._integration_from_row(row) if row else None
+
+    def find_integration_by_token_hash(self, token_hash: str) -> Integration | None:
+        row = self._exec(
+            "SELECT * FROM integrations WHERE token_hash = ?", (token_hash,)
+        ).fetchone()
+        return self._integration_from_row(row) if row else None
+
+    def list_integrations(self) -> list[Integration]:
+        rows = self._exec("SELECT * FROM integrations ORDER BY name").fetchall()
+        return [self._integration_from_row(r) for r in rows]
+
+    def add_audit(self, entry: AuditEntry) -> None:
+        self._exec(
+            "INSERT INTO audit_log VALUES (?,?,?,?,?,?,?,?,?)",
+            (
+                entry.id,
+                _ts(entry.at),
+                entry.actor,
+                entry.channel,
+                entry.operation,
+                json.dumps(entry.object_ids),
+                None if entry.scopes is None else json.dumps(entry.scopes),
+                int(entry.ok),
+                entry.detail,
+            ),
+        )
+
+    def list_audit(
+        self, actor: str | None = None, object_id: str | None = None, limit: int = 100
+    ) -> list[AuditEntry]:
+        where, params = ["1"], []
+        if actor:
+            where.append("actor = ?")
+            params.append(actor)
+        if object_id:
+            where.append("EXISTS (SELECT 1 FROM json_each(object_ids) WHERE value = ?)")
+            params.append(object_id)
+        rows = self._exec(
+            f"""SELECT * FROM audit_log WHERE {" AND ".join(where)}
+                ORDER BY at DESC, id DESC LIMIT ?""",
+            [*params, limit],
+        ).fetchall()
+        result = []
+        for row in rows:
+            data = dict(row)
+            data["object_ids"] = json.loads(data["object_ids"])
+            data["scopes"] = json.loads(data["scopes"]) if data["scopes"] else None
+            data["ok"] = bool(data["ok"])
+            result.append(AuditEntry(**data))
+        return result
+
+    def backup(self, target: str | Path) -> None:
+        """Spójna kopia bazy w trakcie pracy (SQLite online backup API)."""
+        Path(target).parent.mkdir(parents=True, exist_ok=True)
+        destination = sqlite3.connect(str(target))
+        try:
+            self._conn.backup(destination)
+        finally:
+            destination.close()
 
     # ------------------------------------------------------------------ wyszukiwanie
 

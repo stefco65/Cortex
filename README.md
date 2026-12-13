@@ -2,7 +2,7 @@
 
 Osobista, niezależna od providera pamięć dla AI. Cortex przechowuje wiedzę o użytkowniku, projektach, zasobach, decyzjach i doświadczeniach jako graf encji, faktów i relacji, a agentom (Claude, Codex, Gemini i inni) udostępnia ją przez MCP: tylko potrzebny fragment, w zadanym budżecie tokenów, z podanym źródłem każdego faktu.
 
-> Status: **etap 3, zapis przez propozycje.** Model danych z historią wersji, wyszukiwanie, graf, CLI, serwer MCP dla Claude, Codex i Gemini (`get_context` w budżecie tokenów, wyszukiwanie, graf) oraz zapis agentów przez kolejkę propozycji z wykrywaniem duplikatów i sprzeczności.
+> Status: **etapy 1–3 i 5 gotowe, panel (4) odłożony.** Model danych z historią wersji, wyszukiwanie, graf, CLI, serwer MCP dla Claude, Codex i Gemini (`get_context` w budżecie tokenów), zapis agentów przez kolejkę propozycji z wykrywaniem duplikatów i sprzeczności, integracje z tokenami i trybami zapisu, audyt, serwer zdalny (HTTP + Docker + Caddy).
 
 ## Po co
 
@@ -24,6 +24,8 @@ Pełny brief produktowy: [docs/BRIEF.md](docs/BRIEF.md).
 | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) | Podłączenie Claude Code/Desktop, Codex CLI i Gemini CLI przez MCP |
 | [docs/adr/0002-mcp-read-only.md](docs/adr/0002-mcp-read-only.md) | Decyzje etapu 2: MCP, budżet tokenów, dostęp |
 | [docs/adr/0003-proposals.md](docs/adr/0003-proposals.md) | Decyzje etapu 3: propozycje, duplikaty, konflikty |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Serwer zdalny: integracje i tokeny, Docker + Caddy, audyt, kopie |
+| [docs/adr/0004-security.md](docs/adr/0004-security.md) | Decyzje etapu 5: tokeny, tryby zapisu, audyt |
 
 ## Stack
 
@@ -52,6 +54,8 @@ gemini mcp add --scope user cortex cortex mcp --agent gemini
 cortex review                                      # zatwierdź to, co agenci chcą zapamiętać
 cortex conflict list                               # zgłoszone sprzeczności
 ```
+
+Serwer zdalny z tokenami per klient, trybami `read`/`propose`/`write` i audytem: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
 
 Agenci nie zmieniają pamięci wprost: `remember`, `update_fact`, `relate` i `report_conflict` tworzą propozycje i zgłoszenia, które zatwierdzasz w `cortex review`. `--read-only` wyłącza zapis.
 

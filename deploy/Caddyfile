@@ -1,0 +1,7 @@
+{$CORTEX_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy cortex:8765 {
+		# Streamable HTTP używa SSE: bez buforowania odpowiedzi.
+		flush_interval -1
+	}
+}

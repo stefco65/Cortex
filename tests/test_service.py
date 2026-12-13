@@ -178,3 +178,10 @@ def test_search_filters(svc: MemoryService) -> None:
     # Diakrytyki są ignorowane, a dopasowanie prefiksowe łapie odmianę.
     assert svc.search("prywatna notatke")
     assert svc.search("!!!") == []
+
+
+def test_secret_ref_must_be_a_reference(svc: MemoryService) -> None:
+    svc.add_entity("resource", "a", attributes={"secret_ref": "vault://kv/a"})
+    svc.add_entity("resource", "b", attributes={"secret_ref": "env:DB_PASSWORD"})
+    with pytest.raises(CortexError):
+        svc.add_entity("resource", "c", attributes={"secret_ref": "hunter2"})

@@ -144,15 +144,14 @@ cortex conflict resolve cfl_… --keep fct_…       # reszta faktów do archiwu
 
 Automatyczne wywołanie przez hooki (np. na starcie sesji) to etap 6.
 
-## 8. HTTP (przygotowanie pod serwer zdalny)
+## 8. HTTP i serwer zdalny
+
+Pełny opis (tokeny, tryby, Docker, TLS, klienci przez HTTP): [DEPLOYMENT.md](DEPLOYMENT.md). Lokalnie można przypisać klientowi integrację bez tokenu: `cortex mcp --integration laptop-claude`.
 
 ```bash
-cortex mcp --transport http --port 8765     # Streamable HTTP na http://127.0.0.1:8765/mcp
+cortex integration add laptop --mode propose   # pokazuje token ctx_…
+cortex mcp --transport http --port 8765        # http://127.0.0.1:8765/mcp, nagłówek Authorization: Bearer ctx_…
 ```
-
-Do etapu 5 serwer HTTP **nie ma uwierzytelniania**, więc uruchamiaj go tylko na `127.0.0.1`. Klienci łączą się tak:
-Claude Code `claude mcp add --transport http cortex http://127.0.0.1:8765/mcp`,
-Codex `url = "http://127.0.0.1:8765/mcp"`, Gemini `"httpUrl": "http://127.0.0.1:8765/mcp"`.
 
 ## 9. Sprawdzenie bez klienta
 

@@ -131,3 +131,27 @@ def test_review_queue_and_conflicts(db: Path) -> None:
     assert "Django?" in run("conflict", "list")
     run("conflict", "resolve", reported["id"], "--dismiss")
     assert "Brak konfliktów" in run("conflict", "list")
+
+
+def test_integrations_audit_backup(db: Path, tmp_path: Path) -> None:
+    run("demo")
+    created = json.loads(
+        run("--json", "integration", "add", "codex", "-m", "write", "-s", "global")
+    )
+    assert created["token"].startswith("ctx_")
+    listing = run("integration", "list")
+    assert "codex" in listing and created["token"] not in listing
+    run("integration", "edit", "codex", "-m", "read")
+    assert "read" in run("integration", "list")
+    run("integration", "revoke", "codex")
+    assert "unieważniona" in run("integration", "list")
+    assert "Dziennik jest pusty" in run("audit")
+
+    copy = tmp_path / "kopia" / "c.db"
+    run("backup", str(copy))
+    assert "PostgreSQL" in run("--db", str(copy), "search", "postgres")
+    failed = runner.invoke(app, ["backup", str(copy)])
+    assert failed.exit_code == 1
+
+    http = runner.invoke(app, ["mcp", "-t", "http"])
+    assert http.exit_code == 1 and "tokenów" in http.output

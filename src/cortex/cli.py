@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import sys
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
@@ -24,6 +25,8 @@ from cortex.models import (
     Entity,
     Fact,
     FactKind,
+    Integration,
+    IntegrationMode,
     ObjectType,
     Proposal,
     ProposalKind,
@@ -36,6 +39,7 @@ from cortex.models import (
     Status,
 )
 from cortex.reader import MemoryReader
+from cortex.security import IntegrationService
 from cortex.service import NOT_DELETED, CortexError, MemoryService
 from cortex.store.base import SearchFilters
 from cortex.store.sqlite import SqliteStore
@@ -78,8 +82,8 @@ def _service() -> Iterator[MemoryService]:
     try:
         config = load_config(state.db)
         store = SqliteStore(config.db_path)
-    except (ValueError, OSError) as exc:
-        _fail(str(exc))
+    except (ValueError, OSError, sqlite3.Error) as exc:
+        _fail(f"{exc} ({state.db or 'domyślna baza'})")
     try:
         yield MemoryService(store, config, actor=state.actor)
     except CortexError as exc:
@@ -560,44 +564,210 @@ def mcp(
     transport: Annotated[
         str, typer.Option("--transport", "-t", help="stdio albo http (Streamable HTTP).")
     ] = "stdio",
-    host: Annotated[str, typer.Option("--host")] = "127.0.0.1",
-    port: Annotated[int, typer.Option("--port")] = 8765,
+    integration: Annotated[
+        str | None,
+        typer.Option(
+            "--integration",
+            "-i",
+            envvar="CORTEX_INTEGRATION",
+            help="Integracja (tryb i zakresy z `cortex integration add`).",
+        ),
+    ] = None,
     agent: Annotated[
-        str, typer.Option("--agent", "-a", help="Nazwa integracji, np. claude, codex, gemini.")
+        str,
+        typer.Option("--agent", "-a", help="Nazwa klienta bez integracji (tryb propose)."),
     ] = "mcp",
     read_only: Annotated[
         bool, typer.Option("--read-only", help="Bez narzędzi zapisu (remember, update_fact...).")
     ] = False,
+    host: Annotated[str, typer.Option("--host")] = "127.0.0.1",
+    port: Annotated[int, typer.Option("--port")] = 8765,
+    public_url: Annotated[
+        str | None,
+        typer.Option(
+            "--public-url", help="Adres widziany przez klientów, np. https://cortex.example.com"
+        ),
+    ] = None,
+    allowed_host: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--allowed-host", help="Dozwolony nagłówek Host (ochrona przed DNS rebinding)."
+        ),
+    ] = None,
 ) -> None:
-    """Uruchom serwer MCP (domyślnie stdio). Zapis agentów trafia do kolejki propozycji."""
+    """Uruchom serwer MCP. stdio: lokalny klient; http: zdalnie, z tokenami integracji."""
     try:
         config = load_config(state.db)
     except (ValueError, OSError) as exc:
         _fail(str(exc))
     from cortex.mcp_server import build_server, sqlite_factory
+    from cortex.security import IntegrationService, Principal
 
-    # Utwórz bazę i zastosuj migracje przed pierwszym wywołaniem narzędzia.
-    SqliteStore(config.db_path).close()
-    server = build_server(
-        sqlite_factory(str(config.db_path)),
-        allowed_scopes=scope,
-        agent=agent,
-        write=not read_only,
-        config=config,
-    )
+    store = SqliteStore(config.db_path)  # tworzy bazę i stosuje migracje
+    try:
+        if transport == "stdio":
+            if integration:
+                try:
+                    found = IntegrationService(store).get(integration)
+                except CortexError as exc:
+                    _fail(str(exc))
+                if found.revoked_at is not None:
+                    _fail(f"Integracja {integration!r} jest unieważniona.")
+                base = Principal.of(found, "mcp-stdio")
+            else:
+                base = Principal(agent)
+            try:
+                principal = base.restrict(scope, read_only)
+            except CortexError as exc:
+                _fail(str(exc))
+        elif transport == "http":
+            active = [i for i in store.list_integrations() if i.revoked_at is None]
+            if not active:
+                _fail(
+                    "Serwer HTTP wymaga tokenów. Utwórz integrację: "
+                    "cortex integration add <nazwa> --mode propose"
+                )
+            if scope or integration or read_only:
+                _fail("Przy HTTP tryb i zakresy wynikają z tokenu integracji.")
+        else:
+            _fail("Transport musi mieć wartość stdio albo http.")
+    finally:
+        store.close()
+
+    factory = sqlite_factory(str(config.db_path))
     if transport == "stdio":
-        server.run("stdio")
-    elif transport == "http":
-        if host not in ("127.0.0.1", "localhost", "::1"):
-            typer.secho(
-                "Uwaga: serwer HTTP nie ma jeszcze uwierzytelniania (etap 5). "
-                "Nie wystawiaj go poza swój komputer.",
-                fg=typer.colors.YELLOW,
-                err=True,
-            )
-        server.run("streamable-http", host=host, port=port)
-    else:
-        _fail("Transport musi mieć wartość stdio albo http.")
+        build_server(factory, config=config, principal=principal).run("stdio")
+        return
+
+    from mcp.server.transport_security import TransportSecuritySettings
+
+    url = public_url or f"http://{host}:{port}"
+    server = build_server(factory, config=config, token_auth=True, public_url=url)
+    security = None
+    if allowed_host:
+        security = TransportSecuritySettings(
+            enable_dns_rebinding_protection=True, allowed_hosts=list(allowed_host)
+        )
+    typer.secho(f"Cortex MCP (HTTP, tokeny integracji): {url}/mcp", err=True)
+    server.run("streamable-http", host=host, port=port, transport_security=security)
+
+
+# ---------------------------------------------------------------------- integracje i audyt
+
+integration_app = typer.Typer(help="Klienci z tokenami, trybami zapisu i zakresami.")
+app.add_typer(integration_app, name="integration")
+
+
+def _integration_line(i: Integration) -> str:
+    scopes = ", ".join(i.scopes) if i.scopes else "wszystkie"
+    state_ = f" [unieważniona {i.revoked_at:%Y-%m-%d}]" if i.revoked_at else ""
+    used = f", użyta {i.last_used_at:%Y-%m-%d %H:%M}" if i.last_used_at else ""
+    return f"{i.name:<16} {i.mode:<8} zakresy: {scopes}  token {i.token_hint}{used}{state_}"
+
+
+def _show_token(integration: Integration, token: str) -> None:
+    _emit(
+        {"integration": integration, "token": token},
+        _echo_all(
+            [
+                _integration_line(integration),
+                "",
+                f"Token (pokazywany tylko raz): {token}",
+                "Zapisz go w konfiguracji klienta jako nagłówek Authorization: Bearer <token>.",
+            ]
+        ),
+    )
+
+
+KindsOpt = Annotated[
+    list[FactKind] | None,
+    typer.Option("--auto-kind", help="Rodzaje faktów akceptowane automatycznie w trybie write."),
+]
+
+
+@integration_app.command("add")
+def integration_add(
+    name: str,
+    mode: Annotated[IntegrationMode, typer.Option("--mode", "-m")] = IntegrationMode.PROPOSE,
+    scope: ScopeOpt = None,
+    auto_kind: KindsOpt = None,
+) -> None:
+    """Utwórz integrację i pokaż jej token."""
+    with _service() as svc:
+        integration, token = IntegrationService(svc.store).add(name, mode, scope, auto_kind)
+        _show_token(integration, token)
+
+
+@integration_app.command("list")
+def integration_list() -> None:
+    with _service() as svc:
+        items = svc.store.list_integrations()
+        _emit(items, _echo_all([_integration_line(i) for i in items] or ["Brak integracji."]))
+
+
+@integration_app.command("edit")
+def integration_edit(
+    name: str,
+    mode: Annotated[IntegrationMode | None, typer.Option("--mode", "-m")] = None,
+    scope: ScopeOpt = None,
+    auto_kind: KindsOpt = None,
+) -> None:
+    """Zmień tryb, zakresy albo rodzaje auto-akceptacji."""
+    with _service() as svc:
+        integration = IntegrationService(svc.store).update(name, mode, scope, auto_kind)
+        _emit(integration, lambda: typer.echo(_integration_line(integration)))
+
+
+@integration_app.command("rotate")
+def integration_rotate(name: str) -> None:
+    """Wygeneruj nowy token (stary przestaje działać od razu)."""
+    with _service() as svc:
+        integration, token = IntegrationService(svc.store).rotate(name)
+        _show_token(integration, token)
+
+
+@integration_app.command("revoke")
+def integration_revoke(name: str) -> None:
+    """Unieważnij token integracji."""
+    with _service() as svc:
+        integration = IntegrationService(svc.store).revoke(name)
+        _emit(integration, lambda: typer.echo(_integration_line(integration)))
+
+
+@app.command("audit")
+def audit_cmd(
+    actor: Annotated[
+        str | None, typer.Option("--actor", help="Np. agent:codex (integracja codex).")
+    ] = None,
+    object_id: Annotated[str | None, typer.Option("--object", "-o")] = None,
+    limit: Annotated[int, typer.Option("--limit", "-n")] = 50,
+) -> None:
+    """Dziennik operacji agentów (bez treści, tylko identyfikatory)."""
+    with _service() as svc:
+        entries = svc.store.list_audit(actor, object_id, limit)
+        lines = [
+            f"{e.at:%Y-%m-%d %H:%M:%S}  {e.actor:<16} {e.channel:<9} "
+            f"{'ok ' if e.ok else 'ERR'} {e.operation:<16} "
+            f"{' '.join(e.object_ids[:3])}{' …' if len(e.object_ids) > 3 else ''}"
+            f"{'  ' + e.detail if e.detail else ''}"
+            for e in entries
+        ]
+        _emit(entries, _echo_all(lines or ["Dziennik jest pusty."]))
+
+
+@app.command()
+def backup(
+    target: Annotated[Path, typer.Argument(help="Plik kopii, np. kopie/cortex-2026-12-13.db")],
+) -> None:
+    """Spójna kopia bazy, także gdy serwer działa."""
+    if target.exists():
+        _fail(f"Plik {target} już istnieje.")
+    with _service() as svc:
+        store = svc.store
+        if not isinstance(store, SqliteStore):
+            _fail("Kopia wymaga magazynu SQLite.")
+        store.backup(target)
+        _emit({"backup": str(target)}, lambda: typer.echo(f"Kopia zapisana: {target}"))
 
 
 # ---------------------------------------------------------------------- propozycje i konflikty

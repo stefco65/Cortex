@@ -35,6 +35,7 @@ _SECRET_KEY = re.compile(
     r"(password|passwd|pwd|token|api[_-]?key|secret|private[_-]?key|credential)", re.I
 )
 _ALLOWED_SECRET_KEYS = {"secret_ref", "access_policy_ref"}
+_SECRET_REF = re.compile(r"^([a-z][a-z0-9+.-]*://\S+|(env|keychain|file):[\w./-]+)$")
 
 _OBJECT_TYPES: dict[type[Versioned], ObjectType] = {
     Entity: ObjectType.ENTITY,
@@ -65,6 +66,11 @@ def _check_attributes(attributes: dict[str, Any], path: str = "") -> None:
             raise CortexError(
                 f"Atrybut {full!r} wygląda na sekret. Cortex nie przechowuje sekretów: "
                 "zapisz referencję w 'secret_ref' (np. vault://...)."
+            )
+        if key == "secret_ref" and not (isinstance(value, str) and _SECRET_REF.match(value)):
+            raise CortexError(
+                f"{full!r} musi być referencją, np. vault://ścieżka, op://sejf/pozycja, "
+                "env:NAZWA_ZMIENNEJ albo keychain:nazwa."
             )
         if isinstance(value, dict):
             _check_attributes(value, f"{full}.")

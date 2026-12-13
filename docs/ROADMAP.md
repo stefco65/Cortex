@@ -8,7 +8,7 @@ Każdy etap kończy się czymś używalnym. Etap 1 jest rozpisany na zadania; ko
 | **2. MCP tylko do odczytu** ✅ | `get_context` z budżetem tokenów, `search_memory`, `get_entity` | Claude, Codex i Gemini czytają pamięć lokalnie przez stdio |
 | **3. Zapis przez propozycje** ✅ | `remember`, `update_fact`, kolejka akceptacji, deduplikacja, konflikty, embeddingi | Agenci rozwijają pamięć pod kontrolą użytkownika |
 | 4. Panel | Propozycje, konflikty, podgląd kontekstu, potem eksplorator grafu | Kontrola pamięci bez terminala |
-| 5. Bezpieczeństwo i zdalny serwer | Tokeny per integracja, zakresy, `secret_ref`, audyt, Streamable HTTP, Docker | Cortex działa na serwerze zdalnym |
+| **5. Bezpieczeństwo i zdalny serwer** ✅ | Tokeny per integracja, zakresy, `secret_ref`, audyt, Streamable HTTP, Docker | Cortex działa na serwerze zdalnym |
 | 6. Automatyzacja | Hooki klientów (start/koniec sesji), instrukcje integracyjne, import historii | Pamięć używana i uzupełniana bez ręcznego wywoływania |
 
 ## Etap 1: Fundament
@@ -60,6 +60,6 @@ Każdy etap kończy się czymś używalnym. Etap 1 jest rozpisany na zadania; ko
 
 **Etap 4.** Panel webowy (lekki: serwowany przez ten sam proces), kolejno: propozycje, konflikty, podgląd kontekstu, szczegóły encji, eksplorator grafu.
 
-**Etap 5.** Transport Streamable HTTP, tokeny per integracja z trybami (odczyt, propozycje, ograniczony zapis), filtrowanie zakresów w repozytorium, audyt, Docker i reverse proxy z TLS, kopie zapasowe.
+**Etap 5** ✅. Integracje z tokenami (`cortex integration`), tryby `read`/`propose`/`write` z wąską auto-akceptacją, zakresy per integracja (te same reguły dla stdio i HTTP), Streamable HTTP wymagający tokenu, ochrona przed DNS rebinding, audyt bez treści (`cortex audit`), walidacja `secret_ref`, Docker + Caddy z TLS, `cortex backup`. Szczegóły: [DEPLOYMENT](DEPLOYMENT.md), [ADR 0004](adr/0004-security.md).
 
 **Etap 6.** Hooki cyklu życia (np. start i koniec sesji w Claude Code, odpowiedniki w Codex/Gemini, jeśli są), pliki instrukcji dla agentów (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`), import istniejących pamięci i historii.

@@ -16,6 +16,8 @@ PREFIXES = {
     "revision": "rev",
     "proposal": "prp",
     "conflict": "cfl",
+    "integration": "int",
+    "audit": "aud",
 }
 
 

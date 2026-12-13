@@ -20,7 +20,7 @@ import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from cortex.context import query_terms
 from cortex.ids import new_id
@@ -30,6 +30,7 @@ from cortex.models import (
     Entity,
     Fact,
     FactKind,
+    IntegrationMode,
     ObjectType,
     Proposal,
     ProposalKind,
@@ -42,6 +43,9 @@ from cortex.models import (
 )
 from cortex.reader import AccessError, MemoryReader
 from cortex.service import CortexError, MemoryService, NotFoundError
+
+if TYPE_CHECKING:
+    from cortex.security import Principal
 
 SIM_DUPLICATE = 0.88
 SIM_CONFLICT = 0.45
@@ -56,6 +60,9 @@ AGENT_PROVENANCE = frozenset(
         Provenance.MODEL_INFERRED,
         Provenance.HYPOTHESIS,
     }
+)
+AUTO_PROVENANCE = frozenset(
+    {Provenance.USER_STATED, Provenance.FROM_SOURCE, Provenance.AGENT_OBSERVED}
 )
 MAX_CONTENT = 1000
 
@@ -137,6 +144,7 @@ class ProposalResult:
     duplicate_of: str | None = None
     duplicates: list[dict[str, Any]] = field(default_factory=list)
     possible_conflicts: list[dict[str, Any]] = field(default_factory=list)
+    result_id: str | None = None
 
 
 # ---------------------------------------------------------------------- usługa
@@ -478,6 +486,38 @@ class GovernanceService:
         with self.store.transaction():
             self.store.put_conflict(conflict)
         return conflict
+
+    # ------------------------------------------------------------------ ograniczony zapis
+
+    def auto_accept(self, result: ProposalResult, principal: Principal) -> ProposalResult:
+        """W trybie ``write`` akceptuje bezpieczne propozycje bez udziału człowieka.
+
+        Bezpieczna = nowy fakt o istniejącej encji, rodzaju z ``principal.auto_kinds``,
+        z pochodzeniem innym niż wniosek modelu, bez możliwych duplikatów i sprzeczności;
+        albo nowa relacja. Zmiany istniejących faktów zawsze czekają na człowieka.
+        """
+        if principal.mode != IntegrationMode.WRITE or result.status != "proposed":
+            return result
+        assert result.proposal_id is not None
+        proposal = self.get_proposal(result.proposal_id)
+        p = proposal.payload
+        if proposal.kind == ProposalKind.NEW_FACT:
+            safe = (
+                p.get("subject_id") is not None
+                and FactKind(p["kind"]) in principal.auto_kinds
+                and Provenance(p["provenance"]) in AUTO_PROVENANCE
+                and not proposal.checks.get("duplicates")
+                and not proposal.checks.get("conflicts")
+            )
+        else:
+            safe = proposal.kind == ProposalKind.NEW_RELATION
+        if not safe:
+            result.message += " (Wymaga akceptacji użytkownika mimo trybu write.)"
+            return result
+        result.result_id = self.accept(proposal.id, note="automatycznie (tryb write)")
+        result.status = "accepted"
+        result.message = f"Zapisano automatycznie jako {result.result_id} (tryb write)."
+        return result
 
     # ------------------------------------------------------------------ decyzje użytkownika
 

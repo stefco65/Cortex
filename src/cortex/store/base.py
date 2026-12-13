@@ -8,10 +8,12 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from cortex.models import (
+    AuditEntry,
     Conflict,
     ConflictStatus,
     Entity,
     Fact,
+    Integration,
     ObjectType,
     Proposal,
     ProposalStatus,
@@ -126,6 +128,16 @@ class MemoryStore(Protocol):
         fact_id: str | None = None,
         limit: int = 100,
     ) -> list[Conflict]: ...
+
+    # Integracje i audyt (etap 5)
+    def put_integration(self, integration: Integration) -> None: ...
+    def get_integration(self, name: str) -> Integration | None: ...
+    def find_integration_by_token_hash(self, token_hash: str) -> Integration | None: ...
+    def list_integrations(self) -> list[Integration]: ...
+    def add_audit(self, entry: AuditEntry) -> None: ...
+    def list_audit(
+        self, actor: str | None = None, object_id: str | None = None, limit: int = 100
+    ) -> list[AuditEntry]: ...
 
     # Wyszukiwanie i graf
     def search(self, query: str, filters: SearchFilters | None = None) -> list[SearchHit]: ...

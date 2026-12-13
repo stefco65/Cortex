@@ -1,0 +1,38 @@
+# Cortex za reverse proxy z TLS (Caddy). Szczegóły: docs/DEPLOYMENT.md
+services:
+  cortex:
+    build: .
+    restart: unless-stopped
+    volumes:
+      - cortex-data:/data
+    command:
+      - cortex
+      - mcp
+      - --transport
+      - http
+      - --host
+      - 0.0.0.0
+      - --public-url
+      - https://${CORTEX_DOMAIN:?ustaw CORTEX_DOMAIN w pliku .env}
+      - --allowed-host
+      - ${CORTEX_DOMAIN}
+    expose:
+      - "8765"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      CORTEX_DOMAIN: ${CORTEX_DOMAIN}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on:
+      - cortex
+
+volumes:
+  cortex-data:
+  caddy-data:

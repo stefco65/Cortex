@@ -107,6 +107,14 @@ class ProposalStatus(StrEnum):
     DUPLICATE = "duplicate"
 
 
+class IntegrationMode(StrEnum):
+    """Tryb zapisu integracji (BRIEF §10.3)."""
+
+    READ = "read"  # tylko odczyt
+    PROPOSE = "propose"  # zapis jako propozycje do akceptacji
+    WRITE = "write"  # ograniczony zapis: bezpieczne propozycje akceptowane automatycznie
+
+
 class ConflictStatus(StrEnum):
     OPEN = "open"
     RESOLVED = "resolved"
@@ -243,3 +251,32 @@ class Conflict(_Model):
     resolved_at: datetime | None = None
     resolution: str | None = None
     kept_id: str | None = None
+
+
+class Integration(_Model):
+    """Klient z własnym tokenem, trybem zapisu i dozwolonymi zakresami (etap 5)."""
+
+    id: str
+    name: str = Field(pattern=r"^[a-z0-9][a-z0-9._-]{0,39}$")
+    mode: IntegrationMode = IntegrationMode.PROPOSE
+    scopes: list[str] | None = None
+    auto_kinds: list[FactKind] = Field(default_factory=list)
+    token_hash: str
+    token_hint: str
+    created_at: datetime = Field(default_factory=now)
+    last_used_at: datetime | None = None
+    revoked_at: datetime | None = None
+
+
+class AuditEntry(_Model):
+    """Ślad operacji bez treści: kto, co, na jakich obiektach, z jakim wynikiem."""
+
+    id: str
+    at: datetime = Field(default_factory=now)
+    actor: str
+    channel: str  # mcp-stdio, mcp-http, cli
+    operation: str
+    object_ids: list[str] = Field(default_factory=list)
+    scopes: list[str] | None = None
+    ok: bool = True
+    detail: str | None = None

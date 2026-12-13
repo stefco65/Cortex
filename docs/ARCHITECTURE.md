@@ -137,13 +137,13 @@ Dodatkowo zasób/prompt MCP z instrukcją „jak korzystać z Cortex” dla klie
 | | Lokalnie (teraz) | Zdalnie (później) |
 |---|---|---|
 | Transport MCP | stdio (klient sam uruchamia `cortex mcp`) | Streamable HTTP za reverse proxy z TLS |
-| Uwierzytelnianie | brak (proces użytkownika) | token per integracja (etap 5), później OAuth jeśli klienci wymagają |
+| Uwierzytelnianie | brak albo `--integration` (tryb i zakresy) | token per integracja (`ctx_…`), później OAuth jeśli klienci wymagają |
 | Baza | `~/.cortex/cortex.db` | wolumen kontenera + kopie zapasowe |
 | Uruchomienie | `uv run cortex …` | Docker |
 
 Konfiguracja klientów: [INTEGRATIONS.md](INTEGRATIONS.md).
 
-## 7. Bezpieczeństwo (skrót, pełnia w etapie 5)
+## 7. Bezpieczeństwo (etap 5, szczegóły w [ADR 0004](adr/0004-security.md) i [DEPLOYMENT](DEPLOYMENT.md))
 
 - Zakresy filtrowane w warstwie repozytorium, więc wyszukiwanie, graf i streszczenia nie mogą ich obejść.
 - `secret_ref` jest tylko tekstem; Cortex nie odczytuje sekretów.
