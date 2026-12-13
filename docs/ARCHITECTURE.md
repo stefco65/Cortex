@@ -1,6 +1,6 @@
 # Architektura Cortex
 
-Status: **szkic do współtworzenia.** Punkty oznaczone **[D-n]** to decyzje czekające na akceptację (zebrane na końcu).
+Status: **decyzje D-0…D-7 przyjęte 2026-12-13** (D-1…D-6 jako proponowane domyślne). Punkty **[D-n]** odsyłają do tabeli na końcu; można je zmienić kolejnym ADR.
 
 ## 1. Zasady
 
@@ -150,13 +150,13 @@ Konfiguracja klientów (szczegóły do weryfikacji w etapie 2): Claude Code `cla
 
 ## 8. Decyzje do akceptacji
 
-| Id | Pytanie | Propozycja |
+| Id | Pytanie | Decyzja |
 |---|---|---|
 | D-0 | Stack | ✅ Zaakceptowano: Python + SQLite ([ADR 0001](adr/0001-stack.md)) |
-| D-1 | Typy encji | Słownik z §3.1, rozszerzalny w konfiguracji |
-| D-2 | Rodzaje faktów | `attribute, preference, decision, rule, experience, state, note` |
-| D-3 | Typy relacji | Słownik z §3.1 + własne z prefiksem `x:` |
-| D-4 | Zakresy | `global / private / work / project:<slug> / org:<slug>` |
-| D-5 | Usuwanie | Twarde usunięcie treści + tombstone w historii |
-| D-6 | Język treści faktów | Dowolny (PL/EN), FTS z tokenizerem `unicode61 remove_diacritics` |
+| D-1 | Typy encji | ✅ Słownik z §3.1, rozszerzalny w konfiguracji |
+| D-2 | Rodzaje faktów | ✅ `attribute, preference, decision, rule, experience, state, note` |
+| D-3 | Typy relacji | ✅ Słownik z §3.1 + własne z prefiksem `x:` |
+| D-4 | Zakresy | ✅ `global / private / work / project:<slug> / org:<slug>` |
+| D-5 | Usuwanie | ✅ Twarde usunięcie treści + tombstone w historii |
+| D-6 | Język treści faktów | ✅ Dowolny (PL/EN), FTS z tokenizerem `unicode61 remove_diacritics` |
 | D-7 | Licencja | Apache 2.0 (dodana przy zakładaniu repo) |

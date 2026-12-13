@@ -1,0 +1,185 @@
+"""Model domenowy Cortex (ARCHITECTURE.md §3)."""
+
+from __future__ import annotations
+
+import re
+from datetime import UTC, datetime
+from enum import StrEnum
+from typing import Annotated, Any
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+
+SCOPE_PATTERN = re.compile(r"^(global|private|work|(project|org):[a-z0-9][a-z0-9._-]*)$")
+
+
+def _check_scope(value: str) -> str:
+    if not SCOPE_PATTERN.match(value):
+        raise ValueError(
+            f"Nieprawidłowy zakres {value!r}. Dozwolone: global, private, work, "
+            "project:<slug>, org:<slug> (slug: małe litery, cyfry, . _ -)."
+        )
+    return value
+
+
+Scope = Annotated[str, AfterValidator(_check_scope)]
+
+
+def now() -> datetime:
+    """Bieżący czas UTC z dokładnością do milisekund."""
+    current = datetime.now(UTC)
+    return current.replace(microsecond=current.microsecond // 1000 * 1000)
+
+
+class Status(StrEnum):
+    PROPOSED = "proposed"
+    ACTIVE = "active"
+    DISPUTED = "disputed"
+    SUPERSEDED = "superseded"
+    ARCHIVED = "archived"
+    DELETED = "deleted"
+
+
+class Provenance(StrEnum):
+    USER_CONFIRMED = "user_confirmed"
+    USER_STATED = "user_stated"
+    FROM_SOURCE = "from_source"
+    AGENT_OBSERVED = "agent_observed"
+    MODEL_INFERRED = "model_inferred"
+    HYPOTHESIS = "hypothesis"
+
+
+class Sensitivity(StrEnum):
+    PUBLIC = "public"
+    NORMAL = "normal"
+    SENSITIVE = "sensitive"
+    RESTRICTED = "restricted"
+
+
+class FactKind(StrEnum):
+    ATTRIBUTE = "attribute"
+    PREFERENCE = "preference"
+    DECISION = "decision"
+    RULE = "rule"
+    EXPERIENCE = "experience"
+    STATE = "state"
+    NOTE = "note"
+
+
+class SourceKind(StrEnum):
+    USER_STATEMENT = "user_statement"
+    CONVERSATION = "conversation"
+    FILE = "file"
+    URL = "url"
+    REPOSITORY = "repository"
+    AGENT_SESSION = "agent_session"
+    IMPORT = "import"
+
+
+class ChangeType(StrEnum):
+    CREATE = "create"
+    UPDATE = "update"
+    CORRECT = "correct"
+    SUPERSEDE = "supersede"
+    ARCHIVE = "archive"
+    RESTORE = "restore"
+    DELETE = "delete"
+
+
+class ObjectType(StrEnum):
+    ENTITY = "entity"
+    FACT = "fact"
+    RELATION = "relation"
+    SOURCE = "source"
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(extra="forbid", validate_assignment=True)
+
+
+class Entity(_Model):
+    """Rzecz, o której coś wiemy: projekt, zasób, osoba, narzędzie..."""
+
+    id: str
+    type: str
+    name: str = Field(min_length=1)
+    aliases: list[str] = Field(default_factory=list)
+    summary: str | None = None
+    scope: Scope = "global"
+    sensitivity: Sensitivity = Sensitivity.NORMAL
+    status: Status = Status.ACTIVE
+    attributes: dict[str, Any] = Field(default_factory=dict)
+    created_by: str = "user"
+    created_at: datetime = Field(default_factory=now)
+    updated_at: datetime = Field(default_factory=now)
+    version: int = 1
+
+
+class Fact(_Model):
+    """Atomowa, samodzielnie zrozumiała informacja o encji."""
+
+    id: str
+    kind: FactKind = FactKind.NOTE
+    content: str
+    subject_id: str
+    about_ids: list[str] = Field(default_factory=list)
+    scope: Scope = "global"
+    sensitivity: Sensitivity = Sensitivity.NORMAL
+    status: Status = Status.ACTIVE
+    provenance: Provenance = Provenance.USER_STATED
+    source_id: str | None = None
+    created_by: str = "user"
+    valid_from: datetime | None = None
+    valid_to: datetime | None = None
+    supersedes_id: str | None = None
+    created_at: datetime = Field(default_factory=now)
+    updated_at: datetime = Field(default_factory=now)
+    version: int = 1
+
+
+class Relation(_Model):
+    """Skierowane, nazwane powiązanie dwóch encji."""
+
+    id: str
+    source_id: str
+    target_id: str
+    type: str
+    scope: Scope = "global"
+    status: Status = Status.ACTIVE
+    provenance: Provenance = Provenance.USER_STATED
+    source_ref_id: str | None = None
+    valid_from: datetime | None = None
+    valid_to: datetime | None = None
+    created_by: str = "user"
+    created_at: datetime = Field(default_factory=now)
+    updated_at: datetime = Field(default_factory=now)
+    version: int = 1
+
+
+class Source(_Model):
+    """Pochodzenie wiedzy."""
+
+    id: str
+    kind: SourceKind
+    uri: str | None = None
+    title: str | None = None
+    excerpt: str | None = None
+    content_hash: str | None = None
+    captured_at: datetime = Field(default_factory=now)
+    captured_by: str = "user"
+
+
+class Revision(_Model):
+    """Niezmienny zapis jednej zmiany obiektu."""
+
+    id: str
+    object_id: str
+    object_type: ObjectType
+    version: int
+    change: ChangeType
+    snapshot: dict[str, Any] | None
+    actor: str
+    reason: str | None = None
+    at: datetime = Field(default_factory=now)
+
+
+Versioned = Entity | Fact | Relation

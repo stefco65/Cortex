@@ -1,0 +1,113 @@
+"""Interfejs magazynu. Rdzeń zależy tylko od tego protokołu, nie od SQLite."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from contextlib import AbstractContextManager
+from dataclasses import dataclass, field
+from typing import Protocol
+
+from cortex.models import Entity, Fact, ObjectType, Relation, Revision, Source, Status
+
+
+@dataclass(frozen=True)
+class SearchFilters:
+    """Filtry wyszukiwania. Zakres z końcówką ``:*`` pasuje do prefiksu, np. ``project:*``."""
+
+    scopes: Sequence[str] | None = None
+    object_types: Sequence[ObjectType] | None = None
+    subtypes: Sequence[str] | None = None
+    statuses: Sequence[Status] = (Status.ACTIVE,)
+    limit: int = 20
+
+
+@dataclass(frozen=True)
+class SearchHit:
+    object_id: str
+    object_type: ObjectType
+    subtype: str
+    scope: str
+    status: Status
+    title: str
+    snippet: str
+    score: float
+
+
+@dataclass(frozen=True)
+class RelatedItem:
+    entity_id: str
+    parent_id: str  # węzeł, z którego dotarliśmy do tej encji
+    depth: int
+    via_relation_id: str
+    relation_type: str
+    direction: str  # "out": parent -> encja, "in": encja -> parent
+
+
+@dataclass
+class Snapshot:
+    """Pełny stan magazynu do eksportu i importu."""
+
+    sources: list[Source] = field(default_factory=list)
+    entities: list[Entity] = field(default_factory=list)
+    facts: list[Fact] = field(default_factory=list)
+    relations: list[Relation] = field(default_factory=list)
+    revisions: list[Revision] = field(default_factory=list)
+
+
+class MemoryStore(Protocol):
+    def transaction(self) -> AbstractContextManager[None]: ...
+
+    def close(self) -> None: ...
+
+    # Źródła
+    def put_source(self, source: Source) -> None: ...
+    def get_source(self, source_id: str) -> Source | None: ...
+
+    # Encje
+    def put_entity(self, entity: Entity) -> None: ...
+    def get_entity(self, entity_id: str) -> Entity | None: ...
+    def find_entities(self, name: str, scopes: Sequence[str] | None = None) -> list[Entity]: ...
+    def list_entities(
+        self,
+        entity_type: str | None = None,
+        scopes: Sequence[str] | None = None,
+        statuses: Sequence[Status] = (Status.ACTIVE,),
+        limit: int = 100,
+    ) -> list[Entity]: ...
+
+    # Fakty
+    def put_fact(self, fact: Fact) -> None: ...
+    def get_fact(self, fact_id: str) -> Fact | None: ...
+    def list_facts(
+        self,
+        entity_id: str | None = None,
+        scopes: Sequence[str] | None = None,
+        statuses: Sequence[Status] = (Status.ACTIVE,),
+        limit: int = 100,
+    ) -> list[Fact]: ...
+
+    # Relacje
+    def put_relation(self, relation: Relation) -> None: ...
+    def get_relation(self, relation_id: str) -> Relation | None: ...
+    def list_relations(
+        self, entity_id: str, statuses: Sequence[Status] = (Status.ACTIVE,)
+    ) -> list[Relation]: ...
+
+    # Historia
+    def add_revision(self, revision: Revision) -> None: ...
+    def list_revisions(self, object_id: str) -> list[Revision]: ...
+    def scrub_revisions(self, object_id: str) -> None: ...
+
+    # Wyszukiwanie i graf
+    def search(self, query: str, filters: SearchFilters | None = None) -> list[SearchHit]: ...
+    def related(
+        self,
+        entity_id: str,
+        relation_types: Sequence[str] | None = None,
+        depth: int = 1,
+    ) -> list[RelatedItem]: ...
+
+    # Eksport / import
+    def dump(self) -> Snapshot: ...
+    def load(self, snapshot: Snapshot) -> None: ...
+    def is_empty(self) -> bool: ...

@@ -2,7 +2,7 @@
 
 Osobista, niezależna od providera pamięć dla AI. Cortex przechowuje wiedzę o użytkowniku, projektach, zasobach, decyzjach i doświadczeniach jako graf encji, faktów i relacji, a agentom (Claude, Codex, Gemini i inni) udostępnia ją przez MCP: tylko potrzebny fragment, w zadanym budżecie tokenów, z podanym źródłem każdego faktu.
 
-> Status: **etap 0, planowanie.** Kod poza szkieletem jeszcze nie powstał. Decyzje oznaczone jako „do akceptacji” czekają na potwierdzenie.
+> Status: **etap 1, fundament.** Model danych, magazyn SQLite z historią wersji, wyszukiwanie, graf i CLI. Serwer MCP pojawi się w etapie 2.
 
 ## Po co
 
@@ -20,17 +20,63 @@ Pełny brief produktowy: [docs/BRIEF.md](docs/BRIEF.md).
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Architektura, model danych, przepływy, decyzje do akceptacji |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Etapy 1–6, etap 1 rozpisany na zadania |
 | [docs/adr/0001-stack.md](docs/adr/0001-stack.md) | Wybór stacku i alternatywy |
+| [docs/FORMAT.md](docs/FORMAT.md) | Format eksportu i importu JSONL |
 
 ## Stack
 
 Python 3.12+ · SQLite (WAL, FTS5, później sqlite-vec) · Pydantic · Typer (CLI) · oficjalne `mcp` SDK (etap 2) · `uv` do zarządzania projektem. Uzasadnienie i alternatywa (Go) w [ADR 0001](docs/adr/0001-stack.md).
 
-## Szybki start (szkielet)
+## Szybki start
 
 ```bash
 uv sync
-uv run cortex --help
+uv run cortex init            # tworzy ~/.cortex/cortex.db
+uv run cortex demo            # opcjonalnie: fikcyjne dane do zabawy (tylko pusta baza)
+uv run cortex search postgres
+uv run cortex entity show "Sklep Demo"
+uv run cortex related Ja --depth 3
+```
+
+Bazę wskazuje `--db`, zmienna `CORTEX_DB` albo `db_path` w `~/.cortex/config.toml`. Każda komenda przyjmuje `--json`, co przyda się skryptom i agentom.
+
+## Praca z pamięcią (CLI)
+
+```bash
+# Encje: typ z ARCHITECTURE §3.1 albo własny z prefiksem x:
+cortex entity add project Cortex -m "Pamięć dla AI" -a ctx -s project:cortex
+cortex entity add resource dev-db -s work --attr secret_ref=vault://dev-db --attr allowed_operations='["read_schema"]'
+cortex entity list -s 'project:*'
+cortex entity edit Cortex --summary "Osobista pamięć dla AI" -r "doprecyzowanie"
+
+# Źródła i fakty (fakt dziedziczy zakres encji)
+cortex source add conversation --title "Ustalenia z 13.12"
+cortex fact add Cortex "Cortex przechowuje dane w SQLite." -k decision --about SQLite --source src_...
+cortex fact correct fct_... "Poprawiona treść" -r "literówka"      # błąd od początku: ta sama wersja faktu +1
+cortex fact supersede fct_... "Nowy stan" -r "migracja"            # świat się zmienił: nowy fakt, stary w historii
+
+# Relacje i graf
+cortex relate Cortex uses SQLite
+cortex related Cortex --depth 2 --type uses
+
+# Wyszukiwanie, historia, cykl życia
+cortex search "baza danych" -s work -s 'project:*' -o fact -t decision
+cortex history fct_...
+cortex archive ent_... ; cortex restore ent_...
+cortex delete fct_... -r "prośba o usunięcie"   # trwale usuwa treść, także z historii i indeksu
+
+# Kopia zapasowa / przenosiny
+cortex export backup.jsonl
+cortex --db nowa.db import backup.jsonl
+```
+
+Cortex odrzuca atrybuty wyglądające na sekrety (`password`, `token`, `api_key`…). Zapisuj tylko referencje (`secret_ref`).
+
+## Rozwój
+
+```bash
 uv run pytest
+uv run ruff check . && uv run ruff format --check .
+uv run mypy
 ```
 
 ## Klienci docelowi
