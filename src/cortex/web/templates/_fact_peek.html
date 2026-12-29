@@ -1,0 +1,8 @@
+{% from "_macros.html" import status as st, sens, type_icon with context %}
+<p class="fact-head">{{ fact.content }}</p>
+<p class="muted meta">{{ fact.kind|pl }} · {{ fact.provenance|pl }} · {{ fact.updated_at.strftime("%d.%m.%Y") }} {{ st(fact.status) }} {{ sens(fact.sensitivity) }}</p>
+<div class="row peek-actions"><a class="button small" href="/fact/{{ fact.id }}">Otwórz fakt</a></div>
+<section class="fact-group">
+  <h3>Dotyczy</h3>
+  <ul class="relations">{% for e in entities %}<li><a href="/entity/{{ e.id }}" data-node="{{ e.id }}">{{ e.name }}</a> <span class="rel">{{ e.type|pl }}</span></li>{% endfor %}</ul>
+</section>

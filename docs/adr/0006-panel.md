@@ -9,7 +9,7 @@ Brief §12 i ROADMAP etap 4: człowiek potrzebuje wygodnego miejsca do przegląd
 
 ## Decyzje
 
-1. **Starlette + Jinja + HTMX, bez kroku budowania.** Starlette i uvicorn są już zależnościami SDK MCP, więc dochodzi tylko Jinja2. FastAPI nie wnosi tu nic poza walidacją JSON API, którego panel nie potrzebuje. HTMX (wyszukiwanie na żywo) jest dołączony jako plik statyczny w pakiecie, a graf rysuje własny `graph.js`, bez CDN, więc panel działa offline.
+1. **Starlette + Jinja + HTMX, bez kroku budowania.** Starlette i uvicorn są już zależnościami SDK MCP, więc dochodzi tylko Jinja2. FastAPI nie wnosi tu nic poza walidacją JSON API, którego panel nie potrzebuje. HTMX (wyszukiwanie na żywo) jest dołączony jako plik statyczny w pakiecie, a graf rysuje własny `graph.js` z dołączonym d3-force, bez CDN, więc panel działa offline.
 2. **Te same usługi co CLI i MCP.** Zapisy idą przez `MemoryService` i `GovernanceService` (walidacja, historia, rewizje), odczyt przez `MemoryReader` (zakresy, `restricted`). Panel nie ma własnej logiki domenowej.
 3. **`cortex ui` słucha tylko na localhost.** Inny adres wymaga `--allow-remote`; zalecany dostęp zdalny to tunel SSH (DEPLOYMENT §5). Nagłówek `Host` jest sprawdzany (DNS rebinding).
 4. **Dwa rodzaje wejścia.** Klucz panelu (losowany przy starcie albo `CORTEX_UI_KEY`, w linku wypisanym w terminalu) daje pełne prawa właściciela, w tym podgląd danych `restricted`. Token integracji z etapu 5 daje podgląd tylko do odczytu w zakresach tej integracji, bez propozycji, integracji i audytu. Unieważnienie tokenu kończy jego sesje.
@@ -17,9 +17,9 @@ Brief §12 i ROADMAP etap 4: człowiek potrzebuje wygodnego miejsca do przegląd
 6. **Audyt.** Zmiany z panelu trafiają do audytu jako `user:panel` (kanał `panel`), nieudane logowania jako `anonymous`. Rewizje i propozycje zapisują aktora `panel`.
 7. **Bezpieczne operacje nieodwracalne.** Twarde usunięcie wymaga przepisania identyfikatora obiektu; token nowej integracji jest pokazywany tylko raz.
 
-## Zmiana 2026-12-29: graf bez Cytoscape.js
+## Zmiana 2026-12-29: graf jak w Obsidianie
 
-Układ koncentryczny z Cytoscape nakładał podpisy na linie i prowadził linie pod obcymi węzłami, przez co graf sugerował nieistniejące relacje. Zastąpił go `graph.js`: encje to karty HTML, linie to SVG, każdy krok od środka to osobna kolumna (po lewej encje wskazujące na środek, po prawej wskazywane), a linie biegną tylko w przerwach między kolumnami. Powyżej ośmiu sąsiadów reszta jest zwinięta pod „Pokaż jeszcze N”. Obok grafu widać fakty i relacje wybranej encji (`/entity/{id}/peek`). Etykiety słownikowe panel pokazuje po polsku (`web/labels.py`), w bazie i w MCP klucze zostają bez zmian.
+Kacper chce grafu w stylu Obsidiana, więc układ koncentryczny z Cytoscape (i krótko używany układ kart w kolumnach, v0.11.0) zastąpił graf z siłami: `graph.js` rysuje na canvas, a położenia liczy dołączony `d3-force` (17 KB zamiast ok. 400 KB). Domyślnie widać całą pamięć, a `?focus=` zawęża ją do otoczenia encji. Fakty są osobnymi małymi węzłami. Filtry typów i siły działają po stronie przeglądarki, a po kliknięciu węzła obok pojawiają się fakty i relacje (`/entity/{id}/peek`, `/fact/{id}/peek`). Etykiety słownikowe panel pokazuje po polsku (`web/labels.py`), w bazie i w MCP klucze zostają bez zmian.
 
 ## Konsekwencje
 

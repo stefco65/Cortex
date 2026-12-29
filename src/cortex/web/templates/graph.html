@@ -1,32 +1,31 @@
 {% extends "base.html" %}
 {% block title %}Graf{% endblock %}
-{% block head %}<script src="/static/graph.js?v={{ version }}" defer></script>{% endblock %}
-{% block main_class %}wide{% endblock %}
+{% block head %}<script src="/static/d3-force.min.js?v={{ version }}" defer></script><script src="/static/graph.js?v={{ version }}" defer></script>{% endblock %}
+{% block main_class %}full{% endblock %}
 {% block content %}
-{% if entity %}
-<form class="filters" method="get" action="/graph">
-  <input name="focus" value="{{ entity.name }}" list="graph-entities" placeholder="Encja (nazwa albo id)" aria-label="Encja w środku grafu" required class="grow">
-  <datalist id="graph-entities">{% for e in entities %}<option value="{{ e.name }}">{{ e.type|pl }}</option>{% endfor %}</datalist>
-  <select name="depth" aria-label="Zasięg grafu">{% for d in range(1, max_depth + 1) %}<option value="{{ d }}"{% if d == depth %} selected{% endif %}>{{ plural(d, "krok", "kroki", "kroków") }}</option>{% endfor %}</select>
-  <details class="dropdown"><summary>{{ types|map("pl")|join(", ") if types else "Wszystkie relacje" }}</summary>
-    <div class="card">{% for t in relation_types %}<label class="check"><input type="checkbox" name="rtype" value="{{ t }}"{% if t in types %} checked{% endif %}> {{ t|pl }}</label>{% endfor %}</div>
-  </details>
-  <button>Pokaż</button>
-</form>
-<div class="graph-wrap">
-  <div id="graph" data-src="{{ url('/api/graph', focus=entity.id, depth=depth, rtype=types) }}">
-    <div class="graph-stage"></div>
-    <p id="graph-status" class="muted" role="status">Wczytuję…</p>
-    <div class="graph-zoom">
-      <button type="button" data-zoom="in" aria-label="Powiększ">+</button>
-      <button type="button" data-zoom="out" aria-label="Pomniejsz">−</button>
-      <button type="button" data-zoom="fit">Dopasuj</button>
-    </div>
+<div id="graph" data-src="{{ url('/api/graph', focus=entity.id, depth=depth) if entity else '/api/graph' }}">
+  <canvas aria-label="Graf pamięci. Te same dane są w zakładce Wiedza."></canvas>
+  <div class="graph-tools">
+    <input type="search" id="graph-search" list="graph-entities" placeholder="Znajdź w grafie…" aria-label="Znajdź w grafie">
+    <datalist id="graph-entities">{% for e in entities %}<option value="{{ e.name }}">{{ e.type|pl }}</option>{% endfor %}</datalist>
+    {% if entity %}
+    <div class="graph-box graph-local">Otoczenie: <b>{{ entity.name }}</b><br>
+      Zasięg: {% for d in range(1, max_depth + 1) %}<a href="{{ url('/graph', focus=entity.id, depth=d) }}"{% if d == depth %} class="on" aria-current="true"{% endif %}>{{ d }}</a> · {% endfor %}<a href="/graph">cały graf</a></div>
+    {% endif %}
+    <details class="graph-box" id="graph-filters" open><summary>Filtry</summary>
+      <div data-types></div>
+      <h3>Relacje</h3><div data-relations></div>
+      <h3>Siły</h3>
+      <label class="range">Odpychanie <input type="range" data-force="charge" min="20" max="400" value="140"></label>
+      <label class="range">Długość połączeń <input type="range" data-force="distance" min="20" max="160" value="60"></label>
+    </details>
   </div>
-  <aside id="graph-info" aria-live="polite">{% include "_entity_peek.html" %}</aside>
+  <aside id="graph-info" aria-live="polite" hidden><button type="button" class="close" aria-label="Zamknij">×</button><div data-body></div></aside>
+  <p id="graph-status" class="muted" role="status">Wczytuję…</p>
+  <div class="graph-zoom">
+    <button type="button" data-zoom="in" aria-label="Powiększ">+</button>
+    <button type="button" data-zoom="out" aria-label="Pomniejsz">−</button>
+    <button type="button" data-zoom="fit">Dopasuj</button>
+  </div>
 </div>
-{% else %}
-<h1>Graf</h1>
-<p class="muted">Pamięć jest pusta. {% if owner %}<a href="/entity/new">Dodaj pierwszą encję</a>, a pojawi się tutaj.{% endif %}</p>
-{% endif %}
 {% endblock %}

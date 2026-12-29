@@ -232,20 +232,39 @@ def test_owner_sees_restricted(owner: TestClient, db: Path) -> None:
 def test_graph_api(owner: TestClient, db: Path) -> None:
     sklep = entity_id(db, "Sklep Demo")
     data = owner.get(f"/api/graph?focus={sklep}&depth=2").json()
-    ids = {n["data"]["id"] for n in data["nodes"]}
-    assert sklep in ids and len(ids) > 2
-    assert all(e["data"]["source"] in ids and e["data"]["target"] in ids for e in data["edges"])
-    focus = [n for n in data["nodes"] if n["data"]["focus"]]
-    assert focus[0]["data"]["id"] == sklep
+    ids = {n["id"] for n in data["nodes"]}
+    assert all(e["source"] in ids and e["target"] in ids for e in data["edges"])
+    assert [n["id"] for n in data["nodes"] if n.get("focus")] == [sklep]
     one = owner.get(f"/api/graph?focus={sklep}&depth=1&rtype=uses").json()
-    assert {(e["data"]["type"], e["data"]["label"]) for e in one["edges"]} == {("uses", "używa")}
-    assert focus[0]["data"]["facts"] == "2 fakty"
+    relations = {(e["type"], e["label"]) for e in one["edges"] if e["type"] != "fact"}
+    assert relations == {("uses", "używa")}
 
 
-def test_graph_opens_on_most_connected_entity(owner: TestClient) -> None:
-    page = owner.get("/graph").text
-    assert 'data-src="/api/graph?focus=' in page
-    assert "cytoscape" not in page
+def test_graph_api_whole_memory_with_facts(owner: TestClient, db: Path) -> None:
+    data = owner.get("/api/graph").json()
+    by_label = {n["label"]: n for n in data["nodes"]}
+    assert {"Ja", "Sklep Demo", "Zadaniownik", "serwer-dev"} <= by_label.keys()
+    decision = next(n for label, n in by_label.items() if "ze względu na JSONB" in label)
+    linked = {e["target"] for e in data["edges"] if e["source"] == decision["id"]}
+    assert linked == {entity_id(db, "Sklep Demo"), entity_id(db, "PostgreSQL")}
+    assert not any("używa bazy MySQL" in label for label in by_label)  # zastąpiony
+    assert not data["truncated"]
+
+
+def test_graph_api_respects_scopes(anon: TestClient, db: Path) -> None:
+    store = SqliteStore(db)
+    _, issued = IntegrationService(store).add("waski", scopes=["project:zadaniownik"])
+    store.close()
+    anon.post("/login", data={"key": issued, "next": "/search"})
+    text = anon.get("/api/graph").text
+    assert "Zadaniownik" in text and "Sklep Demo" not in text
+
+
+def test_fact_peek(owner: TestClient, db: Path) -> None:
+    data = owner.get("/api/graph").json()
+    fact = next(n for n in data["nodes"] if "JSONB" in n["label"])
+    page = owner.get(f"/fact/{fact['id']}/peek").text
+    assert "<html" not in page and "Sklep Demo" in page and "PostgreSQL" in page
 
 
 def test_graph_peek_shows_facts(owner: TestClient, db: Path) -> None:

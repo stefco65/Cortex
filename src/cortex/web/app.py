@@ -69,7 +69,8 @@ COOKIE = "cortex_session"
 SESSION_TTL = 12 * 3600
 UI_ACTOR = "panel"
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1", "[::1]")
-MAX_GRAPH_NODES = 300
+MAX_GRAPH_NODES = 600
+MAX_GRAPH_FACTS = 1500
 CURRENT = (Status.ACTIVE, Status.DISPUTED)
 
 CSP = (
@@ -626,15 +627,19 @@ def _relation_rows(ctx: Ctx, entity_id: str) -> list[dict[str, Any]]:
 def entity_peek(ctx: Ctx) -> Response:
     """Fragment do bocznego panelu grafu: streszczenie, fakty i relacje encji."""
     entity = _entity(ctx, ctx.request.path_params["entity_id"])
-    return ctx.render("_entity_peek.html", **_peek(ctx, entity))
+    return ctx.render(
+        "_entity_peek.html",
+        entity=entity,
+        sheet=_fact_sheet(ctx, entity.id, CURRENT),
+        relations=_relation_rows(ctx, entity.id),
+    )
 
 
-def _peek(ctx: Ctx, entity: Entity) -> dict[str, Any]:
-    return {
-        "entity": entity,
-        "sheet": _fact_sheet(ctx, entity.id, CURRENT),
-        "relations": _relation_rows(ctx, entity.id),
-    }
+def fact_peek(ctx: Ctx) -> Response:
+    """Fragment do bocznego panelu grafu: jeden fakt i encje, których dotyczy."""
+    fact = _fact(ctx, ctx.request.path_params["fact_id"])
+    found = (ctx.reader.get_entity(e) for e in dict.fromkeys([fact.subject_id, *fact.about_ids]))
+    return ctx.render("_fact_peek.html", fact=fact, entities=[e for e in found if e])
 
 
 def entity_view(ctx: Ctx) -> Response:
@@ -833,80 +838,83 @@ def history_fragment(ctx: Ctx) -> Response:
 # ---------------------------------------------------------------------- graf
 
 
-def _graph_start(ctx: Ctx, entities: Sequence[Entity]) -> Entity | None:
-    """Bez wybranej encji graf otwiera się na tej, która ma najwięcej powiązań."""
-    return max(entities, key=lambda e: len(ctx.reader.relations_of(e.id)), default=None)
-
-
 def graph_view(ctx: Ctx) -> Response:
     q = ctx.request.query_params
     focus = q.get("focus", "").strip()
-    depth = max(1, min(int(q.get("depth", "2") or 2), MAX_DEPTH))
-    entities = ctx.reader.list_entities(limit=500)
-    entity = ctx.reader.resolve_entity(focus) if focus else _graph_start(ctx, entities)
     return ctx.render(
         "graph.html",
-        depth=depth,
+        entity=ctx.reader.resolve_entity(focus) if focus else None,
+        depth=max(1, min(int(q.get("depth", "2") or 2), MAX_DEPTH)),
         max_depth=MAX_DEPTH,
-        types=q.getlist("rtype"),
-        relation_types=ctx.settings.config.relation_types,
-        entities=entities,
-        **(_peek(ctx, entity) if entity else {"entity": None}),
+        entities=ctx.reader.list_entities(limit=MAX_GRAPH_NODES),
     )
 
 
 def graph_data(ctx: Ctx) -> Response:
+    """Węzły i krawędzie grafu: cała pamięć albo (z ``focus``) otoczenie jednej encji."""
     q = ctx.request.query_params
-    entity = ctx.reader.resolve_entity(q.get("focus", ""))
-    depth = max(1, min(int(q.get("depth", "1") or 1), MAX_DEPTH))
     types = q.getlist("rtype") or None
-    items = ctx.reader.related(entity.id, types, depth)
-    node_depth = {entity.id: 0}
-    for item in items:
-        if len(node_depth) >= MAX_GRAPH_NODES:
-            break
-        node_depth.setdefault(item.entity_id, item.depth)
-    nodes = []
-    for node_id, level in node_depth.items():
-        node = ctx.store.get_entity(node_id)
-        if node is None:
-            continue
-        count = _fact_sheet(ctx, node.id, CURRENT).count
-        nodes.append(
-            {
-                "data": {
-                    "id": node.id,
-                    "label": node.name,
-                    "type": node.type,
-                    "type_label": labels.label(node.type),
-                    "facts": labels.plural(count, "fakt", "fakty", "faktów") if count else "",
-                    "depth": level,
-                    "sensitivity": node.sensitivity.value,
-                    "focus": node.id == entity.id,
-                }
-            }
-        )
+    focus = q.get("focus", "").strip()
+    if focus:
+        center = ctx.reader.resolve_entity(focus)
+        depth = max(1, min(int(q.get("depth", "1") or 1), MAX_DEPTH))
+        ids = {center.id: None}
+        ids.update((i.entity_id, None) for i in ctx.reader.related(center.id, types, depth))
+        found = [e for e in map(ctx.reader.get_entity, ids) if e]
+    else:
+        center = None
+        found = ctx.reader.list_entities(limit=MAX_GRAPH_NODES + 1)
+    entities = {e.id: e for e in found[:MAX_GRAPH_NODES]}
+    nodes: list[dict[str, Any]] = [
+        {
+            "id": e.id,
+            "label": e.name,
+            "type": e.type,
+            "type_label": labels.label(e.type),
+            "focus": center is not None and e.id == center.id,
+        }
+        for e in entities.values()
+    ]
     edges: dict[str, dict[str, Any]] = {}
-    for node_id in node_depth:
-        for rel in ctx.reader.relations_of(node_id):
+    for entity_id in entities:
+        for rel in ctx.reader.relations_of(entity_id):
             if types and rel.type not in types:
                 continue
-            if rel.source_id in node_depth and rel.target_id in node_depth:
+            if rel.source_id in entities and rel.target_id in entities:
                 edges[rel.id] = {
-                    "data": {
-                        "id": rel.id,
-                        "source": rel.source_id,
-                        "target": rel.target_id,
-                        "type": rel.type,
-                        "label": labels.label(rel.type),
-                    }
+                    "source": rel.source_id,
+                    "target": rel.target_id,
+                    "type": rel.type,
+                    "label": labels.label(rel.type),
+                }
+    facts = [
+        f
+        for f in ctx.reader.facts_of(statuses=CURRENT, limit=MAX_GRAPH_FACTS + 1)
+        if f.subject_id in entities
+    ]
+    for fact in facts[:MAX_GRAPH_FACTS]:
+        nodes.append(
+            {
+                "id": fact.id,
+                "label": fact.content or "",
+                "type": "fact",
+                "type_label": labels.label(fact.kind),
+                "disputed": fact.status == Status.DISPUTED,
+            }
+        )
+        for target in dict.fromkeys([fact.subject_id, *fact.about_ids]):
+            if target in entities:
+                edges[f"{fact.id}:{target}"] = {
+                    "source": fact.id,
+                    "target": target,
+                    "type": "fact",
+                    "label": "",
                 }
     return JSONResponse(
         {
-            "focus": entity.id,
             "nodes": nodes,
             "edges": list(edges.values()),
-            "truncated": len(items) + 1 > len(node_depth),
+            "truncated": len(found) > MAX_GRAPH_NODES or len(facts) > MAX_GRAPH_FACTS,
         }
     )
 
@@ -1179,6 +1187,7 @@ def create_app(
         Route("/entity/{entity_id}/fact", v(entity_add_fact, True), methods=["POST"]),
         Route("/entity/{entity_id}/relate", v(entity_relate, True), methods=["POST"]),
         Route("/fact/{fact_id}", v(fact_view)),
+        Route("/fact/{fact_id}/peek", v(fact_peek)),
         Route("/fact/{fact_id}/correct", v(fact_correct, True), methods=["POST"]),
         Route("/fact/{fact_id}/supersede", v(fact_supersede, True), methods=["POST"]),
         Route("/fact/{fact_id}/edit", v(fact_edit, True), methods=["POST"]),
