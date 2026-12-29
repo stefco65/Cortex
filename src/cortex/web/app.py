@@ -62,6 +62,7 @@ from cortex.security import DEFAULT_AUTO_KINDS, IntegrationService, Principal, h
 from cortex.service import NOT_DELETED, CortexError, MemoryService, NotFoundError
 from cortex.store.base import MemoryStore, SearchHit
 from cortex.store.sqlite import MAX_DEPTH, SqliteStore
+from cortex.web import labels
 
 HERE = Path(__file__).parent
 COOKIE = "cortex_session"
@@ -69,6 +70,7 @@ SESSION_TTL = 12 * 3600
 UI_ACTOR = "panel"
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1", "[::1]")
 MAX_GRAPH_NODES = 300
+CURRENT = (Status.ACTIVE, Status.DISPUTED)
 
 CSP = (
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
@@ -213,6 +215,9 @@ templates = Jinja2Templates(
 )
 templates.env.filters["hl"] = _highlight
 templates.env.filters["when"] = _when
+templates.env.filters["pl"] = labels.label
+templates.env.globals["plural"] = labels.plural
+templates.env.globals["known_types"] = tuple(labels.ENTITY_TYPES)
 templates.env.filters["tojson_pretty"] = lambda v: json.dumps(
     v, ensure_ascii=False, indent=2, default=str
 )
@@ -589,17 +594,54 @@ def _fact(ctx: Ctx, fact_id: str) -> Fact:
     return fact
 
 
+@dataclass
+class FactSheet:
+    """Fakty o encji: własne w grupach (stała kolejność rodzajów) i wzmianki z innych encji."""
+
+    groups: list[tuple[str, list[Fact]]]
+    mentions: list[Fact]
+    count: int
+
+
+def _fact_sheet(ctx: Ctx, entity_id: str, statuses: Sequence[Status]) -> FactSheet:
+    facts = ctx.reader.facts_of(entity_id, statuses=statuses, limit=1000)
+    own = [f for f in facts if f.subject_id == entity_id]
+    groups = [
+        (title, rows)
+        for kind, title in labels.FACT_GROUPS.items()
+        if (rows := [f for f in own if f.kind == kind])
+    ]
+    return FactSheet(groups, [f for f in facts if f.subject_id != entity_id], len(own))
+
+
+def _relation_rows(ctx: Ctx, entity_id: str) -> list[dict[str, Any]]:
+    rows = []
+    for rel in ctx.reader.relations_of(entity_id):
+        out = rel.source_id == entity_id
+        other = rel.target_id if out else rel.source_id
+        rows.append({"type": rel.type, "out": out, "id": other, "name": ctx.entity_name(other)})
+    return rows
+
+
+def entity_peek(ctx: Ctx) -> Response:
+    """Fragment do bocznego panelu grafu: streszczenie, fakty i relacje encji."""
+    entity = _entity(ctx, ctx.request.path_params["entity_id"])
+    return ctx.render("_entity_peek.html", **_peek(ctx, entity))
+
+
+def _peek(ctx: Ctx, entity: Entity) -> dict[str, Any]:
+    return {
+        "entity": entity,
+        "sheet": _fact_sheet(ctx, entity.id, CURRENT),
+        "relations": _relation_rows(ctx, entity.id),
+    }
+
+
 def entity_view(ctx: Ctx) -> Response:
     entity_id = ctx.request.path_params["entity_id"]
     show_all = ctx.request.query_params.get("all") == "1"
     entity = _entity(ctx, entity_id)
-    statuses = STATUS_GROUPS["all"] if show_all else [Status.ACTIVE, Status.DISPUTED]
-    facts = ctx.reader.facts_of(entity.id, statuses=statuses, limit=500)
-    about = [
-        f
-        for f in ctx.store.list_facts(None, ctx.reader.access.sql_scopes(), statuses, 1000)
-        if entity.id in f.about_ids and ctx.reader.visible_fact(f)
-    ]
+    sheet = _fact_sheet(ctx, entity.id, STATUS_GROUPS["all"] if show_all else CURRENT)
     rel_statuses = NOT_DELETED if show_all else [Status.ACTIVE]
     relations = [
         r
@@ -610,15 +652,10 @@ def entity_view(ctx: Ctx) -> Response:
         )
     ]
     names = {e: ctx.entity_name(e) for r in relations for e in (r.source_id, r.target_id)}
-    by_kind: dict[str, list[Fact]] = {}
-    for fact in facts:
-        by_kind.setdefault(fact.kind.value, []).append(fact)
     return ctx.render(
         "entity.html",
         entity=entity,
-        facts_by_kind=by_kind,
-        fact_count=len(facts),
-        about=about[:50],
+        sheet=sheet,
         relations=relations,
         names=names,
         history=ctx.store.list_revisions(entity.id),
@@ -796,21 +833,25 @@ def history_fragment(ctx: Ctx) -> Response:
 # ---------------------------------------------------------------------- graf
 
 
+def _graph_start(ctx: Ctx, entities: Sequence[Entity]) -> Entity | None:
+    """Bez wybranej encji graf otwiera się na tej, która ma najwięcej powiązań."""
+    return max(entities, key=lambda e: len(ctx.reader.relations_of(e.id)), default=None)
+
+
 def graph_view(ctx: Ctx) -> Response:
     q = ctx.request.query_params
     focus = q.get("focus", "").strip()
-    depth = max(1, min(int(q.get("depth", "1") or 1), MAX_DEPTH))
-    entity = None
-    if focus:
-        entity = ctx.reader.resolve_entity(focus)
+    depth = max(1, min(int(q.get("depth", "2") or 2), MAX_DEPTH))
+    entities = ctx.reader.list_entities(limit=500)
+    entity = ctx.reader.resolve_entity(focus) if focus else _graph_start(ctx, entities)
     return ctx.render(
         "graph.html",
-        entity=entity,
         depth=depth,
         max_depth=MAX_DEPTH,
         types=q.getlist("rtype"),
         relation_types=ctx.settings.config.relation_types,
-        entities=[] if entity else ctx.reader.list_entities(limit=60),
+        entities=entities,
+        **(_peek(ctx, entity) if entity else {"entity": None}),
     )
 
 
@@ -830,15 +871,16 @@ def graph_data(ctx: Ctx) -> Response:
         node = ctx.store.get_entity(node_id)
         if node is None:
             continue
+        count = _fact_sheet(ctx, node.id, CURRENT).count
         nodes.append(
             {
                 "data": {
                     "id": node.id,
                     "label": node.name,
                     "type": node.type,
-                    "scope": node.scope,
+                    "type_label": labels.label(node.type),
+                    "facts": labels.plural(count, "fakt", "fakty", "faktów") if count else "",
                     "depth": level,
-                    "summary": node.summary or "",
                     "sensitivity": node.sensitivity.value,
                     "focus": node.id == entity.id,
                 }
@@ -855,7 +897,8 @@ def graph_data(ctx: Ctx) -> Response:
                         "id": rel.id,
                         "source": rel.source_id,
                         "target": rel.target_id,
-                        "label": rel.type,
+                        "type": rel.type,
+                        "label": labels.label(rel.type),
                     }
                 }
     return JSONResponse(
@@ -1131,6 +1174,7 @@ def create_app(
         Route("/entity/new", v(entity_new)),
         Route("/entity", v(entity_create, True), methods=["POST"]),
         Route("/entity/{entity_id}", v(entity_view)),
+        Route("/entity/{entity_id}/peek", v(entity_peek)),
         Route("/entity/{entity_id}/edit", v(entity_edit, True), methods=["POST"]),
         Route("/entity/{entity_id}/fact", v(entity_add_fact, True), methods=["POST"]),
         Route("/entity/{entity_id}/relate", v(entity_relate, True), methods=["POST"]),

@@ -1,0 +1,25 @@
+{% from "_macros.html" import status as st, sens, type_icon, fact_sheet with context %}
+<header class="peek-head">
+  {{ type_icon(entity.type) }}
+  <div>
+    <h2>{{ entity.name }}</h2>
+    <p class="muted">{{ entity.type|pl }} · {{ entity.scope }} {{ st(entity.status) }} {{ sens(entity.sensitivity) }}</p>
+  </div>
+</header>
+{% if entity.summary %}<p>{{ entity.summary }}</p>{% endif %}
+<div class="row peek-actions">
+  <a class="button small" href="/entity/{{ entity.id }}">Otwórz encję</a>
+  <a class="button small ghost" data-refocus href="{{ url('/graph', focus=entity.id) }}">Ustaw w środku</a>
+</div>
+{{ fact_sheet(sheet, entity.scope) }}
+{% if relations %}
+<section class="fact-group">
+  <h3>Relacje</h3>
+  <ul class="relations">
+  {% for r in relations %}
+    <li>{% if r.out %}<span class="rel">{{ r.type|pl }}</span> <a href="/entity/{{ r.id }}">{{ r.name }}</a>
+      {% else %}<a href="/entity/{{ r.id }}">{{ r.name }}</a> <span class="rel">{{ r.type|pl }}</span> {{ entity.name }}{% endif %}</li>
+  {% endfor %}
+  </ul>
+</section>
+{% endif %}

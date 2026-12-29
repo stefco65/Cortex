@@ -1,27 +1,32 @@
 {% extends "base.html" %}
 {% block title %}Graf{% endblock %}
-{% block head %}<script src="/static/cytoscape.min.js" defer></script><script src="/static/graph.js" defer></script>{% endblock %}
+{% block head %}<script src="/static/graph.js?v={{ version }}" defer></script>{% endblock %}
+{% block main_class %}wide{% endblock %}
 {% block content %}
+{% if entity %}
 <form class="filters" method="get" action="/graph">
-  <input name="focus" value="{{ entity.name if entity else '' }}" placeholder="Encja (nazwa albo id)" required class="grow">
-  <select name="depth" title="Liczba kroków od encji">{% for d in range(1, max_depth + 1) %}<option value="{{ d }}"{% if d == depth %} selected{% endif %}>{{ d }} {{ "krok" if d == 1 else "kroki" }}</option>{% endfor %}</select>
-  <details class="dropdown"><summary>{{ "Relacje: " ~ types|join(", ") if types else "Wszystkie relacje" }}</summary>
-    <div class="card">{% for t in relation_types %}<label class="check"><input type="checkbox" name="rtype" value="{{ t }}"{% if t in types %} checked{% endif %}> {{ t }}</label>{% endfor %}</div>
+  <input name="focus" value="{{ entity.name }}" list="graph-entities" placeholder="Encja (nazwa albo id)" aria-label="Encja w środku grafu" required class="grow">
+  <datalist id="graph-entities">{% for e in entities %}<option value="{{ e.name }}">{{ e.type|pl }}</option>{% endfor %}</datalist>
+  <select name="depth" aria-label="Zasięg grafu">{% for d in range(1, max_depth + 1) %}<option value="{{ d }}"{% if d == depth %} selected{% endif %}>{{ plural(d, "krok", "kroki", "kroków") }}</option>{% endfor %}</select>
+  <details class="dropdown"><summary>{{ types|map("pl")|join(", ") if types else "Wszystkie relacje" }}</summary>
+    <div class="card">{% for t in relation_types %}<label class="check"><input type="checkbox" name="rtype" value="{{ t }}"{% if t in types %} checked{% endif %}> {{ t|pl }}</label>{% endfor %}</div>
   </details>
   <button>Pokaż</button>
 </form>
-{% if entity %}
 <div class="graph-wrap">
-  <div id="graph" data-src="{{ url('/api/graph', focus=entity.id, depth=depth, rtype=types) }}" data-depth="{{ depth }}"></div>
-  <aside id="graph-info" class="card">
-    <h2>{{ entity.name }}</h2>
-    <p class="muted">Kliknij węzeł, aby zobaczyć szczegóły. Podwójne kliknięcie przenosi fokus.</p>
-    <p><a href="/entity/{{ entity.id }}">Szczegóły encji →</a></p>
-  </aside>
+  <div id="graph" data-src="{{ url('/api/graph', focus=entity.id, depth=depth, rtype=types) }}">
+    <div class="graph-stage"></div>
+    <p id="graph-status" class="muted" role="status">Wczytuję…</p>
+    <div class="graph-zoom">
+      <button type="button" data-zoom="in" aria-label="Powiększ">+</button>
+      <button type="button" data-zoom="out" aria-label="Pomniejsz">−</button>
+      <button type="button" data-zoom="fit">Dopasuj</button>
+    </div>
+  </div>
+  <aside id="graph-info" aria-live="polite">{% include "_entity_peek.html" %}</aside>
 </div>
-<p id="graph-status" class="muted"></p>
 {% else %}
-<p class="muted">Wybierz encję, wokół której pokazać graf.</p>
-<ul class="chips">{% for e in entities %}<li><a href="{{ url('/graph', focus=e.id, depth=2) }}">{{ e.name }}</a></li>{% else %}<li class="muted">Brak encji.</li>{% endfor %}</ul>
+<h1>Graf</h1>
+<p class="muted">Pamięć jest pusta. {% if owner %}<a href="/entity/new">Dodaj pierwszą encję</a>, a pojawi się tutaj.{% endif %}</p>
 {% endif %}
 {% endblock %}

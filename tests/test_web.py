@@ -238,7 +238,37 @@ def test_graph_api(owner: TestClient, db: Path) -> None:
     focus = [n for n in data["nodes"] if n["data"]["focus"]]
     assert focus[0]["data"]["id"] == sklep
     one = owner.get(f"/api/graph?focus={sklep}&depth=1&rtype=uses").json()
-    assert {e["data"]["label"] for e in one["edges"]} <= {"uses"}
+    assert {(e["data"]["type"], e["data"]["label"]) for e in one["edges"]} == {("uses", "używa")}
+    assert focus[0]["data"]["facts"] == "2 fakty"
+
+
+def test_graph_opens_on_most_connected_entity(owner: TestClient) -> None:
+    page = owner.get("/graph").text
+    assert 'data-src="/api/graph?focus=' in page
+    assert "cytoscape" not in page
+
+
+def test_graph_peek_shows_facts(owner: TestClient, db: Path) -> None:
+    page = owner.get(f"/entity/{entity_id(db, 'PostgreSQL')}/peek").text
+    assert "<html" not in page
+    assert "Wzmianki" in page and "ze względu na JSONB" in page
+    sklep = owner.get(f"/entity/{entity_id(db, 'Sklep Demo')}/peek").text
+    assert "Decyzje" in sklep and "od użytkownika" in sklep
+    assert "używa bazy MySQL" not in sklep  # zastąpione fakty tylko w historii
+
+
+def test_graph_peek_respects_scopes(anon: TestClient, db: Path) -> None:
+    store = SqliteStore(db)
+    _, issued = IntegrationService(store).add("waski", scopes=["project:zadaniownik"])
+    store.close()
+    anon.post("/login", data={"key": issued, "next": "/search"})
+    assert anon.get(f"/entity/{entity_id(db, 'Zadaniownik')}/peek").status_code == 200
+    assert anon.get(f"/entity/{entity_id(db, 'Sklep Demo')}/peek").status_code == 404
+
+
+def test_entity_lists_mentions_once(owner: TestClient, db: Path) -> None:
+    page = owner.get(f"/entity/{entity_id(db, 'PostgreSQL')}").text
+    assert page.count("ze względu na JSONB") == 1
 
 
 def test_context_preview_as_integration(owner: TestClient, db: Path) -> None:

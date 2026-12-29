@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% from "_macros.html" import csrf_field, options, badge, status as st, sens, object_actions with context %}
+{% from "_macros.html" import csrf_field, options, badge, status as st, sens, object_actions, type_icon, fact_sheet with context %}
 {% block title %}{{ entity.name }}{% endblock %}
 {% block content %}
 {% set here = "/entity/" ~ entity.id %}
 <div class="row between">
   <div>
-    <h1>{{ entity.name }} {{ badge(entity.type) }} {{ st(entity.status) }} {{ sens(entity.sensitivity) }}</h1>
+    <h1 class="with-icon">{{ type_icon(entity.type) }} {{ entity.name }} {{ badge(entity.type) }} {{ st(entity.status) }} {{ sens(entity.sensitivity) }}</h1>
     <p class="muted"><code>{{ entity.id }}</code> · {{ entity.scope }} · v{{ entity.version }} · zmieniono {{ entity.updated_at|when }}
       {% if entity.aliases %} · aliasy: {{ entity.aliases|join(", ") }}{% endif %}</p>
   </div>
@@ -20,27 +20,13 @@
 <div class="cols">
 <section>
   <div class="row between">
-    <h2>Fakty <span class="muted">({{ fact_count }})</span></h2>
+    <h2>Fakty <span class="muted">({{ sheet.count }})</span></h2>
     <a href="{{ url(here, all=(not show_all) and 1 or None) }}">{{ "tylko aktywne" if show_all else "pokaż też nieaktywne" }}</a>
   </div>
-  {% for kind, facts in facts_by_kind|dictsort %}
-    <h3>{{ kind }}</h3>
-    <ul class="facts">
-    {% for f in facts %}
-      <li class="s-{{ f.status }}"><a href="/fact/{{ f.id }}">{{ f.content }}</a>
-        <span class="meta">{{ badge(f.provenance, "prov") }} {{ st(f.status) }} {{ sens(f.sensitivity) }}
-        {% if f.scope != entity.scope %}<span class="muted">{{ f.scope }}</span>{% endif %}</span></li>
-    {% endfor %}
-    </ul>
-  {% else %}<p class="muted">Brak faktów.</p>
-  {% endfor %}
-  {% if about %}
-    <h3>Wspomniana w faktach innych encji</h3>
-    <ul class="facts">{% for f in about %}<li><a href="/fact/{{ f.id }}">{{ f.content }}</a></li>{% endfor %}</ul>
-  {% endif %}
+  {{ fact_sheet(sheet, entity.scope) }}
 
   {% if owner and entity.status != "deleted" %}
-  <details class="card" {% if not fact_count %}open{% endif %}><summary>+ Dodaj fakt</summary>
+  <details class="card" {% if not sheet.count %}open{% endif %}><summary>+ Dodaj fakt</summary>
     <form method="post" action="{{ here }}/fact" class="grid">{{ csrf_field() }}<input type="hidden" name="next" value="{{ here }}">
       <label class="wide">Treść <textarea name="content" rows="2" required placeholder="Jedno samodzielne zdanie."></textarea></label>
       <label>Rodzaj <select name="kind">{{ options(FactKind|map(attribute="value"), "note") }}</select></label>
@@ -60,8 +46,8 @@
   <ul class="relations">
   {% for r in relations %}
     <li class="s-{{ r.status }}">
-      {% if r.source_id == entity.id %}→ <b>{{ r.type }}</b> <a href="/entity/{{ r.target_id }}">{{ names[r.target_id] }}</a>
-      {% else %}← <a href="/entity/{{ r.source_id }}">{{ names[r.source_id] }}</a> <b>{{ r.type }}</b>{% endif %}
+      {% if r.source_id == entity.id %}→ <span class="rel">{{ r.type|pl }}</span> <a href="/entity/{{ r.target_id }}">{{ names[r.target_id] }}</a>
+      {% else %}← <a href="/entity/{{ r.source_id }}">{{ names[r.source_id] }}</a> <span class="rel">{{ r.type|pl }}</span>{% endif %}
       {{ st(r.status) }}
       {% if owner %}<details class="inline"><summary>…</summary>{{ object_actions(r, here) }}
         <div hx-get="/object/{{ r.id }}/history" hx-trigger="toggle from:closest details once">historia…</div></details>{% endif %}

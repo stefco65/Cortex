@@ -16,7 +16,7 @@
     <option value="fact"{% if type == "fact" %} selected{% endif %}>fakty</option>
   </select>
   <input name="subtype" value="{{ subtype }}" list="subtypes" placeholder="typ / rodzaj" class="short">
-  <datalist id="subtypes">{% for t in entity_types %}<option value="{{ t }}">{% endfor %}{% for k in fact_kinds %}<option value="{{ k }}">{% endfor %}</datalist>
+  <datalist id="subtypes">{% for t in entity_types %}<option value="{{ t }}">{{ t|pl }}</option>{% endfor %}{% for k in fact_kinds %}<option value="{{ k }}">{{ k|pl }}</option>{% endfor %}</datalist>
   <input name="scope" value="{{ scope }}" placeholder="zakres, np. project:*" class="short">
   <select name="status" title="Status">
     <option value="active"{% if status == "active" %} selected{% endif %}>aktywne</option>
