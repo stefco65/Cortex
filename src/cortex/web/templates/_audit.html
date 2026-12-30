@@ -1,0 +1,1 @@
+<ul class="audit">{% for a in audit %}<li><span class="muted">{{ a.at|when }}</span> {{ a.actor }} · {{ a.operation }}{% if not a.ok %} · nieudane{% endif %}</li>{% endfor %}</ul>

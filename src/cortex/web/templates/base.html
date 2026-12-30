@@ -1,41 +1,55 @@
-{% from "_macros.html" import csrf_field with context %}<!doctype html>
+{% from "_macros.html" import csrf_field, icon with context %}
+{% macro item(href, name, label, count=0, warn=False) %}
+{% set path = request.url.path %}
+{% set on = path.startswith(href) or (href == "/search" and (path.startswith("/entity") or path.startswith("/fact"))) %}
+<a href="{{ href }}"{% if on %} class="on" aria-current="page"{% endif %}>{{ icon(name) }}<span>{{ label }}</span>{% if count %}<span class="count{{ ' warn' if warn }}">{{ count }}</span>{% endif %}</a>
+{% endmacro %}
+<!doctype html>
 <html lang="pl">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080b17">
   <meta name="htmx-config" content='{"allowEval": false, "allowScriptTags": false, "includeIndicatorStyles": false}'>
   <title>{% block title %}Cortex{% endblock %} · Cortex</title>
+  <link rel="icon" href="/static/mark.svg?v={{ version }}" type="image/svg+xml">
   <link rel="stylesheet" href="/static/app.css?v={{ version }}">
   <script src="/static/htmx.min.js?v={{ version }}" defer></script>
+  <script src="/static/panel.js?v={{ version }}" defer></script>
   {% block head %}{% endblock %}
 </head>
-<body{% if session %} hx-headers='{"X-CSRF-Token": "{{ csrf }}"}'{% endif %}>
-<header class="top">
-  <a class="brand" href="/">Cortex</a>
-  {% if session %}
-  <nav>
-    <a href="/search" {% if request.url.path.startswith("/search") or request.url.path.startswith("/entity") or request.url.path.startswith("/fact") %}class="on"{% endif %}>Wiedza</a>
-    <a href="/graph" {% if request.url.path.startswith("/graph") %}class="on"{% endif %}>Graf</a>
-    <a href="/context" {% if request.url.path.startswith("/context") %}class="on"{% endif %}>Kontekst</a>
-    {% if owner %}
-    <a href="/today" {% if request.url.path.startswith("/today") %}class="on"{% endif %}>Dziś</a>
-    <a href="/proposals" {% if request.url.path.startswith("/proposals") %}class="on"{% endif %}>Propozycje{% if nav_pending %} <span class="count">{{ nav_pending }}</span>{% endif %}</a>
-    <a href="/conflicts" {% if request.url.path.startswith("/conflicts") %}class="on"{% endif %}>Konflikty{% if nav_conflicts %} <span class="count warn">{{ nav_conflicts }}</span>{% endif %}</a>
-    <a href="/integrations" {% if request.url.path.startswith("/integrations") %}class="on"{% endif %}>Integracje</a>
-    <a href="/audit" {% if request.url.path.startswith("/audit") %}class="on"{% endif %}>Audyt</a>
-    {% endif %}
-  </nav>
-  <div class="who">
-    <span class="muted">{{ session.label }}</span>
-    <form method="post" action="/logout">{{ csrf_field() }}<button class="link">Wyloguj</button></form>
+<body class="{{ 'app' if session else 'gate' }}"{% if session %} hx-headers='{"X-CSRF-Token": "{{ csrf }}"}'{% endif %}>
+{% if session %}
+<a class="skip" href="#content">Przejdź do treści</a>
+<header class="side">
+  <a class="brand" href="/"><img src="/static/mark.svg?v={{ version }}" alt="" width="26" height="26">Cortex</a>
+  <button type="button" class="menu" aria-expanded="false" aria-controls="side-nav">Menu{% if nav_pending or nav_conflicts %}<span class="count">{{ nav_pending + nav_conflicts }}</span>{% endif %}</button>
+  <div class="side-body" id="side-nav">
+    <nav aria-label="Główne menu">
+      {{ item("/search", "search", "Wiedza") }}
+      {{ item("/graph", "graph", "Graf") }}
+      {{ item("/context", "context", "Kontekst") }}
+      {% if owner %}
+      <p>Do przejrzenia</p>
+      {{ item("/today", "today", "Dziś") }}
+      {{ item("/proposals", "inbox", "Propozycje", nav_pending) }}
+      {{ item("/conflicts", "conflict", "Konflikty", nav_conflicts, True) }}
+      <p>System</p>
+      {{ item("/integrations", "plug", "Integracje") }}
+      {{ item("/audit", "audit", "Audyt") }}
+      {% endif %}
+    </nav>
+    <div class="who">
+      <span>{{ session.label }}</span>
+      <form method="post" action="/logout">{{ csrf_field() }}<button class="link">Wyloguj</button></form>
+      <span class="ver">{{ version }}</span>
+    </div>
   </div>
-  {% endif %}
 </header>
-<main class="{% block main_class %}{% endblock %}">
-  {% for level, message in flashes %}<div class="flash {{ level }}">{{ message }}</div>{% endfor %}
+{% endif %}
+<main id="content" class="{% block main_class %}{% endblock %}">
+  {% for level, message in flashes %}<div class="flash {{ level }}" role="status">{{ message }}</div>{% endfor %}
   {% block content %}{% endblock %}
 </main>
-<footer class="muted">Cortex {{ version }}</footer>
-{% block scripts %}{% endblock %}
 </body>
 </html>

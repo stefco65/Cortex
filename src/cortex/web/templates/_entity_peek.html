@@ -1,6 +1,6 @@
-{% from "_macros.html" import status as st, sens, type_icon, fact_sheet with context %}
+{% from "_macros.html" import status as st, sens, star, fact_sheet with context %}
 <header class="peek-head">
-  {{ type_icon(entity.type) }}
+  {{ star(entity.type, True) }}
   <div>
     <h2>{{ entity.name }}</h2>
     <p class="muted">{{ entity.type|pl }} · {{ entity.scope }} {{ st(entity.status) }} {{ sens(entity.sensitivity) }}</p>

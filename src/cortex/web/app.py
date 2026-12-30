@@ -21,6 +21,7 @@ import secrets
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlencode
@@ -196,9 +197,26 @@ def _highlight(snippet: str) -> Markup:
 
 
 def _when(value: Any) -> str:
-    if value is None:
+    """Chwila w czasie lokalnym: ``30.12.2026, 14:05``. Przyjmuje też napis ISO z bazy."""
+    if not value:
         return ""
-    return value.strftime("%Y-%m-%d %H:%M") if hasattr(value, "strftime") else str(value)
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value)
+        except ValueError:
+            return str(value)
+    return str(value.astimezone().strftime("%d.%m.%Y, %H:%M"))
+
+
+def _day(value: Any) -> str:
+    """Sama data, bez przeliczania strefy (np. okres obowiązywania faktu)."""
+    return str(value.strftime("%d.%m.%Y")) if value else ""
+
+
+def _short_id(value: str) -> str:
+    """Skrót identyfikatora do gęstych list: ``fct_…9HW0Q5E``."""
+    prefix, _, rest = value.partition("_")
+    return f"{prefix}_…{rest[-7:]}" if len(rest) > 10 else value
 
 
 def _url(path: str, **params: Any) -> str:
@@ -216,6 +234,8 @@ templates = Jinja2Templates(
 )
 templates.env.filters["hl"] = _highlight
 templates.env.filters["when"] = _when
+templates.env.filters["day"] = _day
+templates.env.filters["short_id"] = _short_id
 templates.env.filters["pl"] = labels.label
 templates.env.globals["plural"] = labels.plural
 templates.env.globals["known_types"] = tuple(labels.ENTITY_TYPES)
@@ -656,13 +676,14 @@ def entity_view(ctx: Ctx) -> Response:
             ctx.store.get_entity(r.target_id if r.source_id == entity.id else r.source_id)
         )
     ]
-    names = {e: ctx.entity_name(e) for r in relations for e in (r.source_id, r.target_id)}
+    linked = {e for r in relations for e in (r.source_id, r.target_id)}
+    others = {e.id: e for e in map(ctx.store.get_entity, linked) if e}
     return ctx.render(
         "entity.html",
         entity=entity,
         sheet=sheet,
         relations=relations,
-        names=names,
+        others=others,
         history=ctx.store.list_revisions(entity.id),
         show_all=show_all,
         entity_types=ctx.settings.config.entity_types,
@@ -1002,7 +1023,7 @@ def proposal_accept(ctx: Ctx) -> Response:
         note=_text(form, "note") or None,
     )
     ctx.audit("proposal.accept", [proposal_id, result])
-    ctx.flash(f"Zaakceptowano {proposal_id} → {result}.")
+    ctx.flash("Propozycja przyjęta.")
     return _redirect("/proposals")
 
 
@@ -1012,7 +1033,7 @@ def proposal_reject(ctx: Ctx) -> Response:
     duplicate_of = _text(form, "duplicate_of") or None
     ctx.gov.reject(proposal_id, note=_text(form, "note") or None, duplicate_of=duplicate_of)
     ctx.audit("proposal.reject", [proposal_id, duplicate_of or ""])
-    ctx.flash(f"Odrzucono {proposal_id}" + (" jako duplikat." if duplicate_of else "."))
+    ctx.flash("Propozycja odrzucona" + (" jako duplikat." if duplicate_of else "."))
     return _redirect("/proposals")
 
 

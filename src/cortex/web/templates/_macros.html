@@ -17,20 +17,20 @@
   {% if obj.status == "archived" %}
   <form method="post" action="/object/{{ obj.id }}/restore">{{ csrf_field() }}
     <input type="hidden" name="next" value="{{ next }}">
-    <button class="small">Przywróć</button></form>
+    <button class="ghost">Przywróć</button></form>
   {% elif obj.status not in ("superseded", "deleted") %}
   <form method="post" action="/object/{{ obj.id }}/archive">{{ csrf_field() }}
     <input type="hidden" name="next" value="{{ next }}">
-    <input name="reason" placeholder="powód (opcjonalnie)" class="short">
-    <button class="small">Archiwizuj</button></form>
+    <input name="reason" placeholder="powód (opcjonalnie)" aria-label="Powód archiwizacji" class="short">
+    <button class="ghost">Archiwizuj</button></form>
   {% endif %}
   {% if obj.status != "deleted" %}
   <details class="danger"><summary>Usuń trwale…</summary>
     <form method="post" action="/object/{{ obj.id }}/delete">{{ csrf_field() }}
       <p class="muted">Treść zniknie z bazy i z historii; zostanie tylko ślad usunięcia.
         Przepisz <code>{{ obj.id }}</code>, aby potwierdzić.</p>
-      <input name="confirm" placeholder="{{ obj.id }}" autocomplete="off" required>
-      <input name="reason" placeholder="powód">
+      <input name="confirm" placeholder="{{ obj.id }}" aria-label="Identyfikator do potwierdzenia" autocomplete="off" required>
+      <input name="reason" placeholder="powód" aria-label="Powód usunięcia">
       <button class="danger">Usuń</button></form>
   </details>
   {% endif %}
@@ -40,12 +40,16 @@
 
 {% macro icon(name) %}<svg class="icon" aria-hidden="true"><use href="/static/icons.svg#{{ name }}"/></svg>{% endmacro %}
 
-{% macro type_icon(type) %}{% set t = type if type in known_types else "other" %}<span class="ticon t-{{ t }}">{{ icon(t) }}</span>{% endmacro %}
+{% macro star(type, big=False) %}<span class="star t-{{ type if type in known_types else 'other' }}{{ ' big' if big }}" aria-hidden="true"></span>{% endmacro %}
+
+{% macro empty(title) %}
+<div class="empty"><img src="/static/mark.svg?v={{ version }}" alt="" width="44" height="44"><h2>{{ title }}</h2>{% if caller %}<p>{{ caller() }}</p>{% endif %}</div>
+{% endmacro %}
 
 {% macro fact_row(f, scope=None) %}
 <li class="s-{{ f.status }}">
   <a href="/fact/{{ f.id }}">{{ f.content }}</a>
-  <span class="meta">{{ f.provenance|pl }} · {{ f.updated_at.strftime("%d.%m.%Y") }}{% if scope and f.scope != scope %} · {{ f.scope }}{% endif %} {{ status(f.status) }} {{ sens(f.sensitivity) }}</span>
+  <span class="meta">{{ status(f.status) }} {{ sens(f.sensitivity) }} {% if scope and f.scope != scope %}{{ f.scope }} · {% endif %}{{ f.provenance|pl }} · {{ f.updated_at|day }}</span>
 </li>
 {% endmacro %}
 
@@ -55,7 +59,7 @@
   <h3>{{ title }}</h3>
   <ul class="facts">{% for f in rows %}{{ fact_row(f, scope) }}{% endfor %}</ul>
 </section>
-{% else %}<p class="muted">Brak faktów.</p>
+{% else %}<p class="muted">Nie ma jeszcze żadnych faktów.</p>
 {% endfor %}
 {% if sheet.mentions %}
 <section class="fact-group">

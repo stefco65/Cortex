@@ -353,7 +353,7 @@ def test_entity_and_fact_lifecycle(owner: TestClient, db: Path) -> None:
     )
     new_id = response.headers["location"].rsplit("/", 1)[1]
     page = owner.get(f"/fact/{fact.id}").text
-    assert "Zastąpiony przez" in page and "correct" in page
+    assert "Zastąpiony przez" in page and "korekta" in page
 
     owner.post(f"/object/{new_id}/archive", data={"csrf": token, "reason": "test"})
     owner.post(f"/object/{new_id}/restore", data={"csrf": token})
@@ -462,3 +462,23 @@ def test_integrations_manage(owner: TestClient, db: Path, anon: TestClient) -> N
     assert store.get_integration("codex").revoked_at is not None  # type: ignore[union-attr]
     store.close()
     assert "integration.revoke" in owner.get("/audit").text
+
+
+def test_labels_and_dates_are_polish(owner: TestClient, db: Path) -> None:
+    store, svc = open_store(db)
+    GovernanceService(svc).propose_fact("Sklep Demo", "Sklep Demo używa Redis.", FactKind.STATE)
+    IntegrationService(store).add("codex", IntegrationMode.PROPOSE)
+    store.close()
+    proposals = owner.get("/proposals").text
+    assert "nowy fakt (stan)" in proposals and "new_fact" not in proposals
+    integrations = owner.get("/integrations").text
+    assert '<option value="propose" selected>przez propozycje</option>' in integrations
+    assert re.search(
+        r"utworzenie</b>.*\d\d\.\d\d\.\d{4}, \d\d:\d\d",
+        owner.get(f"/entity/{entity_id(db, 'Sklep Demo')}").text,
+    )
+
+
+def test_search_keeps_custom_subtype(owner: TestClient) -> None:
+    page = owner.get("/search?subtype=x:serwis").text
+    assert '<option value="x:serwis" selected>serwis</option>' in page

@@ -1,29 +1,30 @@
 {% extends "base.html" %}
-{% from "_macros.html" import options with context %}
+{% from "_macros.html" import options, icon with context %}
 {% block title %}Wiedza{% endblock %}
 {% block content %}
-<div class="row between">
+<div class="head">
   <h1>Wiedza</h1>
-  {% if owner %}<a class="button" href="/entity/new">+ Nowa encja</a>{% endif %}
+  {% if owner %}<a class="button" href="/entity/new">Nowa encja</a>{% endif %}
 </div>
-<form class="filters" method="get" action="/search"
+<form class="search" method="get" action="/search"
       hx-get="/search" hx-target="#results" hx-push-url="true"
       hx-trigger="input changed delay:250ms from:input[name=q], change, submit">
-  <input type="search" name="q" value="{{ q }}" placeholder="Szukaj w encjach i faktach…" autofocus class="grow">
-  <select name="type" title="Rodzaj obiektu">
-    <option value="">encje i fakty</option>
-    <option value="entity"{% if type == "entity" %} selected{% endif %}>encje</option>
-    <option value="fact"{% if type == "fact" %} selected{% endif %}>fakty</option>
-  </select>
-  <input name="subtype" value="{{ subtype }}" list="subtypes" placeholder="typ / rodzaj" class="short">
-  <datalist id="subtypes">{% for t in entity_types %}<option value="{{ t }}">{{ t|pl }}</option>{% endfor %}{% for k in fact_kinds %}<option value="{{ k }}">{{ k|pl }}</option>{% endfor %}</datalist>
-  <input name="scope" value="{{ scope }}" placeholder="zakres, np. project:*" class="short">
-  <select name="status" title="Status">
-    <option value="active"{% if status == "active" %} selected{% endif %}>aktywne</option>
-    <option value="inactive"{% if status == "inactive" %} selected{% endif %}>nieaktywne</option>
-    <option value="all"{% if status == "all" %} selected{% endif %}>wszystkie</option>
-  </select>
-  <button>Szukaj</button>
+  <div class="search-main">{{ icon("search") }}<input type="search" name="q" value="{{ q }}" placeholder="Szukaj w encjach i faktach" aria-label="Szukaj w encjach i faktach" autofocus><button>Szukaj</button></div>
+  <div class="filters">
+    <fieldset class="seg"><legend class="sr">Co pokazać</legend>
+      {% for value, label in [("", "wszystko"), ("entity", "encje"), ("fact", "fakty")] %}<label><input type="radio" name="type" value="{{ value }}"{% if type == value %} checked{% endif %}><span>{{ label }}</span></label>{% endfor %}
+    </fieldset>
+    <select name="subtype" aria-label="Typ encji albo rodzaj faktu">
+      <option value="">każdy typ</option>
+      <optgroup label="Typ encji">{{ options(entity_types, subtype) }}</optgroup>
+      <optgroup label="Rodzaj faktu">{{ options(fact_kinds, subtype) }}</optgroup>
+      {% if subtype and subtype not in entity_types and subtype not in fact_kinds %}<option value="{{ subtype }}" selected>{{ subtype|pl }}</option>{% endif %}
+    </select>
+    <select name="status" aria-label="Status">
+      {% for value, label in [("active", "aktywne"), ("inactive", "nieaktywne"), ("all", "każdy status")] %}<option value="{{ value }}"{% if status == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <input name="scope" value="{{ scope }}" placeholder="zakres, np. project:*" aria-label="Zakres">
+  </div>
 </form>
 <div id="results">{% include "_results.html" %}</div>
 {% endblock %}

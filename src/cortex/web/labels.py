@@ -77,7 +77,68 @@ SENSITIVITY = {
     "restricted": "zastrzeżone",
 }
 
+CHANGES = {
+    "create": "utworzenie",
+    "update": "edycja",
+    "correct": "korekta",
+    "supersede": "zastąpienie",
+    "archive": "archiwizacja",
+    "restore": "przywrócenie",
+    "delete": "usunięcie",
+}
+
+# Propozycje, konflikty i przechwytywanie w locie.
+WORKFLOW = {
+    "new_fact": "nowy fakt",
+    "supersede_fact": "zastąpienie faktu",
+    "correct_fact": "korekta faktu",
+    "archive_fact": "archiwizacja faktu",
+    "new_relation": "nowa relacja",
+    "pending": "czeka",
+    "accepted": "przyjęte",
+    "rejected": "odrzucone",
+    "duplicate": "duplikat",
+    "open": "otwarty",
+    "resolved": "rozstrzygnięty",
+    "dismissed": "odrzucony",
+    "saved": "zapisane",
+    "change": "zmiana",
+    "dropped": "pominięte",
+    "working": "w toku",
+    "done": "gotowe",
+    "error": "błąd",
+    "permanent": "na stałe",
+    "long_term": "na miesiące",
+    "temporary": "tymczasowe",
+}
+
+MODES = {"read": "tylko odczyt", "propose": "przez propozycje", "write": "ograniczony zapis"}
+
+DETAILS = {"brief": "zwięźle", "full": "pełne"}
+
+SECTIONS = {
+    "profile": "profil",
+    "rules": "zasady",
+    "task": "zadanie",
+    "entities": "encje",
+}
+
+SOURCES = {
+    "user_statement": "wypowiedź",
+    "conversation": "rozmowa",
+    "file": "plik",
+    "url": "strona",
+    "agent_session": "sesja agenta",
+    "import": "import",
+}
+
 _ALL = {
+    **CHANGES,
+    **WORKFLOW,
+    **MODES,
+    **DETAILS,
+    **SECTIONS,
+    **SOURCES,
     **ENTITY_TYPES,
     **RELATION_TYPES,
     **FACT_KINDS,

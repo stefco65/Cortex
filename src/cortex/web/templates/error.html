@@ -1,5 +1,6 @@
 {% extends "base.html" %}
+{% from "_macros.html" import empty with context %}
 {% block title %}Błąd{% endblock %}
 {% block content %}
-<section class="card"><h1>Nie udało się</h1><p>{{ message }}</p><p><a href="/search">Wróć do wyszukiwarki</a></p></section>
+{% call empty("Nie udało się") %}{{ message }}<br><a class="button ghost" href="/search">Wróć do wiedzy</a>{% endcall %}
 {% endblock %}

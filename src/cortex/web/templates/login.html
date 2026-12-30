@@ -1,15 +1,15 @@
 {% extends "base.html" %}
 {% block title %}Logowanie{% endblock %}
 {% block content %}
-<section class="card narrow">
-  <h1>Panel Cortex</h1>
-  <p class="muted">Wklej klucz panelu wypisany przez <code>cortex ui</code> (pełne prawa)
-    albo token integracji <code>ctx_…</code> (podgląd tylko do odczytu, w jej zakresach).</p>
-  {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+<section class="login">
+  <img src="/static/mark.svg?v={{ version }}" alt="" width="72" height="72">
+  <h1>Cortex</h1>
+  {% if error %}<div class="flash error" role="alert">{{ error }}</div>{% endif %}
   <form method="post" action="/login">
     <input type="hidden" name="next" value="{{ next }}">
-    <input type="password" name="key" placeholder="klucz albo token" autofocus required autocomplete="current-password">
+    <label>Klucz panelu albo token integracji <input type="password" name="key" autofocus required autocomplete="current-password"></label>
     <button>Wejdź</button>
   </form>
+  <p class="meta">Klucz wypisuje polecenie <code>cortex ui</code> i daje pełne prawa. Token <code>ctx_…</code> pozwala tylko czytać, w swoich zakresach.</p>
 </section>
 {% endblock %}

@@ -1,55 +1,65 @@
 {% extends "base.html" %}
-{% from "_macros.html" import csrf_field, badge, sens with context %}
+{% from "_macros.html" import csrf_field, badge, status as st, sens, empty with context %}
 {% block title %}Co zapamiętałem dziś{% endblock %}
+{% block main_class %}narrow{% endblock %}
 {% block content %}
-<div class="row between">
-  <h1>Co zapamiętałem dziś</h1>
-  <span class="muted">Przechwytywanie: <b>{{ "włączone" if settings.enabled else "wyłączone" }}</b> · {{ settings.extractor }}{% if settings.model_name %} ({{ settings.model_name }}){% endif %}</span>
-</div>
-<p class="muted">Przechwycono {{ totals.captured }} wypowiedzi, odfiltrowano {{ totals.skipped }} bez modelu{% if totals.pending %}, w kolejce {{ totals.pending }}{% endif %}{% if totals.errors %}, błędy {{ totals.errors }}{% endif %}.
-  Zapisano {{ totals.get("saved", 0) }}, do przeglądu {{ totals.get("proposed", 0) + totals.get("change", 0) }}, już znane {{ totals.get("duplicate", 0) }}.</p>
-{% if not settings.enabled %}<p class="flash">Włącz: <code>cortex capture on</code> (Claude Haiku) albo <code>cortex capture on -x ollama</code> (model lokalny).</p>{% endif %}
+<div class="head"><div><h1>Co zapamiętałem dziś</h1>
+  <p class="meta">Przechwytywanie {{ "włączone" if settings.enabled else "wyłączone" }}{% if settings.enabled %} · {{ settings.extractor }}{% if settings.model_name %} ({{ settings.model_name }}){% endif %}{% endif %}</p></div></div>
+{% if not settings.enabled %}<div class="flash">Cortex może sam wyłapywać fakty z rozmów. Włącz to poleceniem <code>cortex capture on</code> (Claude Haiku) albo <code>cortex capture on -x ollama</code> (model lokalny).</div>{% endif %}
 
-<h2>Zapisane automatycznie</h2>
+{% if totals.captured or facts or proposals %}
+<dl class="numbers">
+  <div><dd>{{ totals.captured }}</dd><dt>wypowiedzi</dt></div>
+  <div><dd>{{ totals.skipped }}</dd><dt>odfiltrowane</dt></div>
+  <div><dd>{{ totals.get("saved", 0) }}</dd><dt>zapisane</dt></div>
+  <div><dd>{{ totals.get("proposed", 0) + totals.get("change", 0) }}</dd><dt>do przeglądu</dt></div>
+  <div><dd>{{ totals.get("duplicate", 0) }}</dd><dt>już znane</dt></div>
+  {% if totals.pending %}<div><dd>{{ totals.pending }}</dd><dt>w kolejce</dt></div>{% endif %}
+  {% if totals.errors %}<div class="bad"><dd>{{ totals.errors }}</dd><dt>błędy</dt></div>{% endif %}
+</dl>
+{% else %}
+{% call empty("Dziś jeszcze nic") %}Fakty wyłapane z rozmów pojawią się tutaj, razem z możliwością cofnięcia.{% endcall %}
+{% endif %}
+
+{% if facts %}
+<h2>Zapisane automatycznie <span class="n">{{ facts|length }}</span></h2>
 {% for f in facts %}
-<article class="card">
-  <p class="big"><a href="/fact/{{ f.id }}">{{ f.content }}</a></p>
-  <p class="muted"><a href="/entity/{{ f.subject_id }}">{{ names.get(f.subject_id, f.subject_id) }}</a> {{ badge(f.kind) }} {{ badge(f.provenance, "prov") }} {{ sens(f.sensitivity) }}{% if f.key %} <code>{{ f.key }}</code>{% endif %}{% if f.status != "active" %} {{ badge(f.status, "st") }}{% endif %} · {{ f.created_at|when }}</p>
+<article class="card s-{{ f.status }}">
+  <p class="meta"><a href="/entity/{{ f.subject_id }}">{{ names.get(f.subject_id, f.subject_id) }}</a> · {{ f.kind|pl }} · {{ f.provenance|pl }} · {{ f.created_at|when }}{% if f.key %} · <code>{{ f.key }}</code>{% endif %} {{ st(f.status) }} {{ sens(f.sensitivity) }}</p>
+  <p class="big">{{ f.content }}</p>
   {% if f.status == "active" %}
   <div class="actions">
-    <a class="button small ghost" href="/fact/{{ f.id }}">Popraw</a>
+    <a class="button ghost" href="/fact/{{ f.id }}">Popraw</a>
     <form method="post" action="/object/{{ f.id }}/archive">{{ csrf_field() }}
       <input type="hidden" name="next" value="/today"><input type="hidden" name="reason" value="cofnięte w widoku „dziś”">
-      <button class="small">Cofnij (archiwizuj)</button></form>
+      <button class="ghost">Cofnij zapis</button></form>
   </div>
   {% endif %}
 </article>
-{% else %}
-<p class="muted">Dziś nic nie zapisano automatycznie.</p>
 {% endfor %}
+{% endif %}
 
-<h2>Czeka na decyzję {% if proposals %}<a class="small" href="/proposals">przejdź do propozycji</a>{% endif %}</h2>
+{% if proposals %}
+<div class="row between"><h2>Czeka na decyzję <span class="n">{{ proposals|length }}</span></h2><a class="quiet" href="/proposals">Przejdź do propozycji</a></div>
 {% for p in proposals %}{% set d = p.payload %}
 <article class="card">
-  <p>{{ badge(p.kind) }}{% if d.kind %} {{ badge(d.kind) }}{% endif %}{% if d.key %} <code>{{ d.key }}</code>{% endif %}
-    {% if d.subject_id %}· <a href="/entity/{{ d.subject_id }}">{{ names.get(d.subject_id, d.subject_id) }}</a>{% elif d.new_subject %}· nowa encja {{ d.new_subject.name }}{% endif %}</p>
-  {% if d.previous_content %}<p class="was">Było: {{ d.previous_content }}</p>{% endif %}
+  <p class="meta">{{ p.kind|pl }}{% if d.kind %} ({{ d.kind|pl }}){% endif %}{% if d.key %} · <code>{{ d.key }}</code>{% endif %}{% if d.subject_id %} · <a href="/entity/{{ d.subject_id }}">{{ names.get(d.subject_id, d.subject_id) }}</a>{% elif d.new_subject %} · nowa encja: {{ d.new_subject.name }}{% endif %}{% if d.meta %} · pewność {{ "%.0f"|format((d.meta.confidence or 0) * 100) }}%{% if d.meta.durability %} · {{ d.meta.durability|pl }}{% endif %}{% endif %}</p>
+  {% if d.previous_content %}<p class="was">{{ d.previous_content }}</p>{% endif %}
   <p class="big">{{ d.content }}</p>
-  {% if d.meta %}<p class="muted">pewność {{ "%.0f"|format((d.meta.confidence or 0) * 100) }}%{% if d.meta.durability %} · {{ d.meta.durability }}{% endif %}{% if d.meta.secret %} · sekret: zapisz tylko referencję{% endif %}</p>{% endif %}
+  {% if d.meta and d.meta.secret %}<p class="flash warn">Wygląda na sekret. Zapisz tylko odnośnik do niego.</p>{% endif %}
   {% if p.reason %}<p class="muted">{{ p.reason }}</p>{% endif %}
 </article>
-{% else %}
-<p class="muted">Nic nie czeka.</p>
 {% endfor %}
+{% endif %}
 
+{% if captures %}
 <h2>Przebieg</h2>
-<table class="list">
-  <tr><th>kiedy</th><th>skąd</th><th>wynik</th><th>fakty</th></tr>
+<div class="scroll"><table class="list">
+  <thead><tr><th>Kiedy</th><th>Skąd</th><th>Wynik</th><th>Fakty</th></tr></thead><tbody>
   {% for c in captures %}
-  <tr><td>{{ c.received_at|when }}</td><td>{{ c.client }}</td><td>{{ badge(c.status, "st") }}{% if c.reason %} <span class="muted">{{ c.reason }}</span>{% endif %}</td>
-    <td>{% for item in c.result.get("items", []) %}<div>{{ badge(item.status) }} {{ item.content }}{% if item.note %} <span class="muted">({{ item.note }})</span>{% endif %}</div>{% endfor %}</td></tr>
-  {% else %}
-  <tr><td colspan="4" class="muted">Brak przechwyconych wypowiedzi z treścią do analizy.</td></tr>
+  <tr><td class="muted nowrap">{{ c.received_at|when }}</td><td>{{ c.client }}</td><td>{{ badge(c.status, "st") }}{% if c.reason %} <span class="muted">{{ c.reason }}</span>{% endif %}</td>
+    <td>{% for item in c.result.get("items", []) %}<div>{{ item.content }} <span class="muted">{{ item.status|pl }}{% if item.note %}, {{ item.note }}{% endif %}</span></div>{% endfor %}</td></tr>
   {% endfor %}
-</table>
+</tbody></table></div>
+{% endif %}
 {% endblock %}

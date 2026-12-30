@@ -1,27 +1,29 @@
 {% extends "base.html" %}
+{% from "_macros.html" import empty with context %}
 {% block title %}Audyt{% endblock %}
 {% block content %}
-<h1>Audyt</h1>
-<p class="muted">Ślad operacji bez treści: kto, co, na jakich obiektach.</p>
+<div class="head"><div><h1>Audyt</h1>
+<p class="meta">Kto, co i na jakich obiektach zrobił. Bez treści faktów.</p></div></div>
 <form class="filters" method="get" action="/audit">
-  <input name="actor" value="{{ actor }}" placeholder="aktor, np. agent:claude" class="grow">
-  <input name="object" value="{{ object_id }}" placeholder="id obiektu">
-  <select name="limit">{% for n in [100, 300, 1000] %}<option{% if n == limit %} selected{% endif %}>{{ n }}</option>{% endfor %}</select>
-  <button>Filtruj</button>
+  <input name="actor" value="{{ actor }}" placeholder="aktor, np. agent:claude" aria-label="Aktor">
+  <input name="object" value="{{ object_id }}" placeholder="id obiektu" aria-label="Identyfikator obiektu">
+  <select name="limit" aria-label="Liczba wpisów">{% for n in [100, 300, 1000] %}<option value="{{ n }}"{% if n == limit %} selected{% endif %}>{{ n }} wpisów</option>{% endfor %}</select>
+  <button class="ghost">Filtruj</button>
 </form>
-<table class="list">
-<thead><tr><th>kiedy</th><th>aktor</th><th>kanał</th><th>operacja</th><th>obiekty</th><th>szczegóły</th></tr></thead>
+{% if entries %}
+<div class="scroll"><table class="list">
+<thead><tr><th>Kiedy</th><th>Aktor</th><th>Kanał</th><th>Operacja</th><th>Obiekty</th><th>Szczegóły</th></tr></thead>
 <tbody>
 {% for a in entries %}
 <tr class="{{ '' if a.ok else 'failed' }}">
   <td class="muted nowrap">{{ a.at|when }}</td>
-  <td><a href="{{ url('/audit', actor=a.actor) }}">{{ a.actor }}</a></td>
+  <td class="nowrap"><a href="{{ url('/audit', actor=a.actor) }}">{{ a.actor }}</a></td>
   <td class="muted">{{ a.channel }}</td>
-  <td>{{ a.operation }}{% if not a.ok %} ✗{% endif %}</td>
-  <td>{% for id in a.object_ids[:5] %}{% if id.startswith('fct_') %}<a href="/fact/{{ id }}">{{ id }}</a>{% elif id.startswith('ent_') %}<a href="/entity/{{ id }}">{{ id }}</a>{% else %}<a href="{{ url('/audit', object=id) }}">{{ id }}</a>{% endif %} {% endfor %}{% if a.object_ids|length > 5 %}… +{{ a.object_ids|length - 5 }}{% endif %}</td>
+  <td class="nowrap">{{ a.operation }}{% if not a.ok %} <span class="badge b-rejected">nieudane</span>{% endif %}</td>
+  <td>{% for id in a.object_ids[:5] %}<a class="nowrap" title="{{ id }}" href="{% if id.startswith('fct_') %}/fact/{{ id }}{% elif id.startswith('ent_') %}/entity/{{ id }}{% else %}{{ url('/audit', object=id) }}{% endif %}"><code>{{ id|short_id }}</code></a> {% endfor %}{% if a.object_ids|length > 5 %}i {{ a.object_ids|length - 5 }} więcej{% endif %}</td>
   <td class="muted">{{ a.detail or "" }}{% if a.scopes %} [{{ a.scopes|join(", ") }}]{% endif %}</td>
 </tr>
-{% else %}<tr><td colspan="6" class="muted">Brak wpisów.</td></tr>
 {% endfor %}
-</tbody></table>
+</tbody></table></div>
+{% else %}{% call empty("Brak wpisów") %}{% if actor or object_id %}Żaden wpis nie pasuje do filtrów.{% else %}Operacje agentów i panelu pojawią się tutaj.{% endif %}{% endcall %}{% endif %}
 {% endblock %}
