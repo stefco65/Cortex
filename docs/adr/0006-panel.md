@@ -19,7 +19,7 @@ Brief §12 i ROADMAP etap 4: człowiek potrzebuje wygodnego miejsca do przegląd
 
 ## Zmiana 2026-12-29: graf jak w Obsidianie
 
-Kacper chce grafu w stylu Obsidiana, więc układ koncentryczny z Cytoscape (i krótko używany układ kart w kolumnach, v0.11.0) zastąpił graf z siłami: `graph.js` rysuje na canvas, a położenia liczy dołączony `d3-force` (17 KB zamiast ok. 400 KB). Domyślnie widać całą pamięć, a `?focus=` zawęża ją do otoczenia encji. Fakty są osobnymi małymi węzłami. Filtry typów i siły działają po stronie przeglądarki, a po kliknięciu węzła obok pojawiają się fakty i relacje (`/entity/{id}/peek`, `/fact/{id}/peek`). Etykiety słownikowe panel pokazuje po polsku (`web/labels.py`), w bazie i w MCP klucze zostają bez zmian.
+Kacper chce grafu w stylu Obsidiana, więc układ koncentryczny z Cytoscape (i krótko używany układ kart w kolumnach, v0.11.0) zastąpił graf z siłami: `graph.js` rysuje na canvas, a położenia liczy dołączony `d3-force` (17 KB zamiast ok. 400 KB). Domyślnie widać całą pamięć, a `?focus=` zawęża ją do otoczenia encji. Fakty są osobnymi małymi węzłami. Od v0.13.0 graf wygląda jak nocne niebo (zawsze ciemny): węzły to świecące gwiazdy, a w tle są drobne gwiazdy bez znaczenia, nieklikalne i niepodpisane; przy `prefers-reduced-motion` nic nie migocze. Filtry typów i siły działają po stronie przeglądarki, a po kliknięciu węzła obok pojawiają się fakty i relacje (`/entity/{id}/peek`, `/fact/{id}/peek`). Etykiety słownikowe panel pokazuje po polsku (`web/labels.py`), w bazie i w MCP klucze zostają bez zmian.
 
 ## Konsekwencje
 

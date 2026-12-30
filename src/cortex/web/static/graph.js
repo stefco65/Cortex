@@ -1,5 +1,5 @@
-// Graf pamięci w stylu Obsidiana: kropki na canvas, układ z d3-force, dane z /api/graph.
-// Encje to większe kropki w kolorze typu, fakty to małe szare. Najechanie podświetla
+// Graf pamięci jako nocne niebo, zachowanie jak w Obsidianie: gwiazdy na canvas, układ z d3-force, dane z /api/graph.
+// Encje to jasne gwiazdy z poświatą w kolorze typu, fakty to małe blade. Najechanie podświetla
 // sąsiadów, przeciąganie rusza węzłem, kliknięcie pokazuje szczegóły obok.
 (function () {
   "use strict";
@@ -72,7 +72,7 @@
       byId[l.b].degree += 1;
     });
     nodes.forEach(function (n) {
-      n.r = n.type === "fact" ? 3 : Math.min(18, 4.5 + 1.9 * Math.sqrt(n.degree)) + (n.focus ? 2 : 0);
+      n.r = n.type === "fact" ? 2.6 : Math.min(18, 4.5 + 1.9 * Math.sqrt(n.degree)) + (n.focus ? 2 : 0);
     });
     if (selected && !on[selected.id]) close();
     hover = null;
@@ -94,16 +94,23 @@
 
   // ------------------------------------------------------------------ rysowanie
 
-  function wake() { if (!frame) frame = requestAnimationFrame(step); }
+  var clock = 0, idle = 0;
+  function wake() {
+    clearTimeout(idle);
+    idle = 0;
+    if (!frame) frame = requestAnimationFrame(step);
+  }
 
   function step() {
     frame = 0;
+    clock = performance.now() / 1000;
     var moving = sim.alpha() > sim.alphaMin() || dragged;
     if (moving) sim.tick();
     if (auto && moving) fit(calm ? 1 : 0.12);
     var fading = fade();
     draw();
     if (moving || fading) wake();
+    else if (!calm && !idle) idle = setTimeout(wake, 60); // samo migotanie: kilkanaście klatek/s
   }
 
   function lit(n) {
@@ -126,38 +133,112 @@
 
   function clip(text, max) { return text.length > max ? text.slice(0, max - 1).trimEnd() + "…" : text; }
 
+  // ------------------------------------------------------------------ niebo
+
+  // Poświata jest rysowana raz na kolor, a potem tylko skalowana, żeby klatka była tania.
+  var sprites = {};
+  function sprite(color) {
+    if (sprites[color]) return sprites[color];
+    var c = document.createElement("canvas"), s = c.getContext("2d"), size = 128, m = size / 2;
+    c.width = c.height = size;
+    var halo = s.createRadialGradient(m, m, 0, m, m, m);
+    halo.addColorStop(0, color);
+    halo.addColorStop(0.12, color + "b0");
+    halo.addColorStop(0.3, color + "3c");
+    halo.addColorStop(0.6, color + "10");
+    halo.addColorStop(1, color + "00");
+    s.fillStyle = halo;
+    s.fillRect(0, 0, size, size);
+    var core = s.createRadialGradient(m, m, 0, m, m, m * 0.14);
+    core.addColorStop(0, "#ffffff");
+    core.addColorStop(0.45, "#ffffffe0");
+    core.addColorStop(1, "#ffffff00");
+    s.fillStyle = core;
+    s.fillRect(0, 0, size, size);
+    return (sprites[color] = c);
+  }
+
+  function star(n) {
+    var fact = n.type === "fact", color = colorOf(n);
+    var twinkle = calm ? 1 : 1 + (fact ? 0.3 : 0.1) * Math.sin(clock * (0.7 + n.seed * 1.6) + n.seed * 40);
+    var size = n.r * (fact ? 3.6 : 5.2) * (n === hover ? 1.25 : 1) * (0.9 + 0.1 * twinkle);
+    g.globalAlpha = Math.min(1, n.glow * (fact ? 0.7 : 0.95) * twinkle);
+    g.drawImage(sprite(color), n.x - size, n.y - size, 2 * size, 2 * size);
+    if (fact || (n.r < 6.5 && n !== hover && n !== selected)) return;
+    // Promienie tylko przy najjaśniejszych gwiazdach.
+    var ray = size * (0.85 + 0.12 * twinkle), w = Math.max(0.5, n.r * 0.13);
+    g.globalAlpha = 0.75 * n.glow * twinkle;
+    g.fillStyle = color;
+    [[ray, w], [w, ray]].forEach(function (a) {
+      g.beginPath();
+      g.moveTo(n.x - a[0], n.y);
+      g.quadraticCurveTo(n.x, n.y, n.x, n.y - a[1]);
+      g.quadraticCurveTo(n.x, n.y, n.x + a[0], n.y);
+      g.quadraticCurveTo(n.x, n.y, n.x, n.y + a[1]);
+      g.quadraticCurveTo(n.x, n.y, n.x - a[0], n.y);
+      g.fill();
+    });
+  }
+
+  // Tło: drobne, nieklikalne gwiazdy, które przesuwają się wolniej niż graf (głębia).
+  var dust = [];
+  function scatter() {
+    var seed = 7;
+    function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
+    dust = [];
+    for (var i = Math.round(width * height / 2600); i > 0; i--) {
+      var far = rnd();
+      dust.push({ x: rnd() * width, y: rnd() * height, depth: 0.02 + far * 0.07,
+        size: 0.5 + far * far * 0.9, light: 0.12 + rnd() * 0.38, seed: rnd(), warm: rnd() > 0.85 });
+    }
+  }
+  function sky() {
+    dust.forEach(function (d) {
+      var x = (d.x + view.x * d.depth) % width, y = (d.y + view.y * d.depth) % height;
+      var shine = calm || d.seed < 0.7 ? 1 : 0.65 + 0.35 * Math.sin(clock * (0.5 + d.seed) + d.seed * 60);
+      g.globalAlpha = d.light * shine;
+      g.fillStyle = d.warm ? "#ffe3c2" : "#d5deff";
+      g.beginPath();
+      g.arc(x < 0 ? x + width : x, y < 0 ? y + height : y, d.size, 0, 2 * Math.PI);
+      g.fill();
+    });
+  }
+
   function draw() {
     var ratio = window.devicePixelRatio || 1, k = view.k, active = hover || selected;
     g.setTransform(ratio, 0, 0, ratio, 0, 0);
     g.clearRect(0, 0, width, height);
+    sky();
     g.translate(view.x, view.y);
     g.scale(k, k);
 
+    // Linie gwiazdozbiorów: cienkie, bledsze od gwiazd.
     links.forEach(function (l) {
       var on = active && (l.source === active || l.target === active);
-      g.globalAlpha = on ? 1 : Math.min(l.source.glow, l.target.glow) * (l.type === "fact" ? 0.75 : 1);
+      g.globalAlpha = on ? 0.95 : Math.min(l.source.glow, l.target.glow) * (l.type === "fact" ? 0.2 : 0.38);
       g.strokeStyle = on ? colors.hot : colors.line;
-      g.lineWidth = (on ? 1.6 : l.type === "fact" ? 0.8 : 1.2) / Math.sqrt(k);
+      g.lineWidth = (on ? 1.3 : l.type === "fact" ? 0.7 : 0.9) / Math.sqrt(k);
       g.beginPath();
-      g.moveTo(l.source.x, l.source.y);
-      g.lineTo(l.target.x, l.target.y);
+      // Linia kończy się tuż przy gwieździe, żeby nie przecinać jej jasnego środka.
+      var dx = l.target.x - l.source.x, dy = l.target.y - l.source.y, d = Math.hypot(dx, dy) || 1;
+      if (d < l.source.r + l.target.r) return;
+      g.moveTo(l.source.x + dx / d * l.source.r, l.source.y + dy / d * l.source.r);
+      g.lineTo(l.target.x - dx / d * l.target.r, l.target.y - dy / d * l.target.r);
       g.stroke();
       if (l.type !== "fact" && (on || k > 1.1)) arrow(l, on);
     });
 
+    g.globalCompositeOperation = "lighter";
+    nodes.forEach(star);
+    g.globalCompositeOperation = "source-over";
     nodes.forEach(function (n) {
-      g.globalAlpha = n.glow;
-      g.fillStyle = n === hover ? colors.hot : colorOf(n);
+      if (n !== selected && !n.focus) return;
+      g.globalAlpha = 0.8;
+      g.strokeStyle = n === selected ? colors.hot : colors.ink;
+      g.lineWidth = 1.2 / k;
       g.beginPath();
-      g.arc(n.x, n.y, n.r, 0, 2 * Math.PI);
-      g.fill();
-      if (n === selected || n.focus) {
-        g.strokeStyle = n === selected ? colors.hot : colors.ink;
-        g.lineWidth = 2 / k;
-        g.beginPath();
-        g.arc(n.x, n.y, n.r + 3 / k, 0, 2 * Math.PI);
-        g.stroke();
-      }
+      g.arc(n.x, n.y, n.r + 6 / k, 0, 2 * Math.PI);
+      g.stroke();
     });
     drawText(active);
     g.globalAlpha = 1;
@@ -229,6 +310,7 @@
     height = box.clientHeight;
     canvas.width = Math.round(width * ratio);
     canvas.height = Math.round(height * ratio);
+    scatter();
     if (auto && nodes.length) fit(1);
     wake();
   }
@@ -445,7 +527,6 @@
   // ------------------------------------------------------------------ start
 
   theme();
-  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", function () { theme(); wake(); });
   new ResizeObserver(resize).observe(box);
   fetch(box.dataset.src, { credentials: "same-origin", headers: { "Accept": "application/json" } })
     .then(function (r) {
@@ -455,7 +536,7 @@
     .then(function (data) {
       truncated = data.truncated;
       all.nodes = data.nodes;
-      all.nodes.forEach(function (n) { byId[n.id] = n; });
+      all.nodes.forEach(function (n, i) { byId[n.id] = n; n.seed = (i * 0.618034) % 1; });
       all.links = data.edges.filter(function (e) { return e.source !== e.target; }).map(function (e) {
         return { a: e.source, b: e.target, type: e.type, label: e.label };
       });
